@@ -51,7 +51,6 @@ async function getPathaoToken(): Promise<string> {
   try {
     data = JSON.parse(text);
   } catch (e) {
-    console.error("Pathao token parse error:", text);
     throw new Error("Pathao auth failed: Invalid JSON");
   }
   
@@ -65,34 +64,48 @@ async function getPathaoToken(): Promise<string> {
 async function searchPathao(phone: string): Promise<CourierResult> {
   try {
     const token = await getPathaoToken();
+    let total = 0, delivered = 0, returned = 0, parcels: ParcelItem[] = [];
 
-    const res = await fetch(
-      `https://api-hermes.pathao.com/aladdin/api/v1/orders?phone=${encodeURIComponent(phone)}&per_page=100`,
-      {
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      }
+    // 1. Try "user-success-rate" (New endpoint for phone check)
+    const successRes = await fetch(
+      `https://api-hermes.pathao.com/aladdin/api/v1/user-success-rate?phone=${encodeURIComponent(phone)}`,
+      { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
     );
-    const data = await res.json();
-    const orders = data?.data?.data || data?.data || [];
+    console.log(`Pathao user-success-rate status: ${successRes.status}`);
+    
+    if (successRes.status === 200) {
+      const summary = await successRes.json();
+      console.log("Pathao summary:", JSON.stringify(summary));
+      delivered = Number(summary?.delivered || summary?.data?.delivered || 0);
+      returned = Number(summary?.cancelled || summary?.data?.cancelled || 0);
+      total = Number(summary?.total_orders || summary?.data?.total_orders || (delivered + returned));
+    }
 
-    const parcels: ParcelItem[] = Array.isArray(orders)
-      ? orders.map((o: any) => ({
+    // 2. Try orders list (might be restricted but good to check)
+    const ordersRes = await fetch(
+      `https://api-hermes.pathao.com/aladdin/api/v1/orders?phone=${encodeURIComponent(phone)}&per_page=50`,
+      { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
+    );
+    if (ordersRes.status === 200) {
+      const ordersData = await ordersRes.json();
+      const orders = ordersData?.data?.data || ordersData?.data || [];
+      if (Array.isArray(orders)) {
+        parcels = orders.map((o: any) => ({
           id: String(o.consignment_id || o.order_id || o.id || ""),
           status: o.order_status || o.status || "Unknown",
           date: o.created_at || o.updated_at || "",
           amount: Number(o.cod_amount || o.amount_to_collect || 0),
           invoice: o.merchant_order_id || "",
-        }))
-      : [];
+        }));
+        if (parcels.length > 0) {
+          total = parcels.length;
+          delivered = parcels.filter(p => p.status.toLowerCase().includes("deliver")).length;
+          returned = parcels.filter(p => p.status.toLowerCase().includes("return") || p.status.toLowerCase().includes("cancel")).length;
+        }
+      }
+    }
 
-    const delivered = parcels.filter((p) =>
-      p.status.toLowerCase().includes("deliver")
-    ).length;
-    const returned = parcels.filter(
-      (p) => p.status.toLowerCase().includes("return") || p.status.toLowerCase().includes("cancel")
-    ).length;
-
-    return { parcels, total: parcels.length, delivered, returned, fraud_reports: [] };
+    return { parcels, total, delivered, returned, fraud_reports: [] };
   } catch (e) {
     console.error("Pathao search error:", e);
     return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
@@ -100,105 +113,86 @@ async function searchPathao(phone: string): Promise<CourierResult> {
 }
 
 async function searchSteadfast(phone: string): Promise<CourierResult> {
-  try {
-    const apiKey = Deno.env.get("STEADFAST_API_KEY");
-    const secretKey = Deno.env.get("STEADFAST_SECRET_KEY");
+  const domains = ["https://portal.steadfast.com.bd/api/v1", "https://portal.packzy.com/api/v1"];
+  const apiKey = Deno.env.get("STEADFAST_API_KEY");
+  const secretKey = Deno.env.get("STEADFAST_SECRET_KEY");
 
-    if (!apiKey || !secretKey) {
-      console.error("Missing Steadfast credentials");
-      return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
-    }
+  if (!apiKey || !secretKey) return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
 
-    const res = await fetch(
-      `https://portal.steadfast.com.bd/api/v1/status_by_phone/${encodeURIComponent(phone)}`,
-      {
-        headers: {
-          "Api-Key": apiKey,
-          "Secret-Key": secretKey,
-          "Content-Type": "application/json",
-        },
-      }
-    );
-    
-    const text = await res.text();
-    console.log(`Steadfast status_by_phone status: ${res.status}`);
-    
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch (e) {
-      console.error("Steadfast parse error:", text.substring(0, 500));
-      return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
-    }
-    
-    const orders = data?.data || data || [];
+  let total = 0, delivered = 0, returned = 0, parcels: ParcelItem[] = [], fraud_reports: string[] = [];
 
-    const parcels: ParcelItem[] = Array.isArray(orders)
-      ? orders.map((o: any) => ({
-          id: String(o.consignment_id || o.tracking_code || o.id || ""),
-          status: o.delivery_status || o.status || "Unknown",
-          date: o.created_at || o.updated_at || "",
-          amount: Number(o.cod_amount || o.amount || 0),
-          invoice: o.invoice || "",
-        }))
-      : [];
+  // Try different headers as some sources suggest X- prefixed keys
+  const headerVariants = [
+    { "Api-Key": apiKey, "Secret-Key": secretKey },
+    { "X-Api-Key": apiKey, "X-Secret-Key": secretKey },
+    { "X-Steadfast-Api-Key": apiKey, "X-Steadfast-Secret-Key": secretKey }
+  ];
 
-    const delivered = parcels.filter((p) =>
-      p.status.toLowerCase().includes("deliver")
-    ).length;
-    const returned = parcels.filter(
-      (p) => p.status.toLowerCase().includes("return") || p.status.toLowerCase().includes("cancel")
-    ).length;
-
-    // Fraud check
-    let fraud_reports: string[] = [];
-    try {
-      const fraudRes = await fetch(
-        `https://portal.steadfast.com.bd/api/v1/fraud_check/${encodeURIComponent(phone)}`,
-        {
-          headers: { "Api-Key": apiKey, "Secret-Key": secretKey, "Content-Type": "application/json" },
+  for (const domain of domains) {
+    for (const headers of headerVariants) {
+      try {
+        // 1. Fraud check (often returns customer summary)
+        const fraudRes = await fetch(`${domain}/fraud_check/${encodeURIComponent(phone)}`, {
+          headers: { ...headers, "Content-Type": "application/json" }
+        });
+        if (fraudRes.status === 200) {
+          const fraudData = await fraudRes.json();
+          console.log(`Steadfast fraud data (${domain}):`, JSON.stringify(fraudData));
+          total = Number(fraudData?.total_parcel || fraudData?.total_orders || 0);
+          delivered = Number(fraudData?.total_delivered || fraudData?.delivered || 0);
+          returned = Number(fraudData?.total_returned || fraudData?.returned || 0);
+          if (fraudData?.fraud_status || (returned > 0 && delivered === 0)) {
+            fraud_reports.push(fraudData.message || `প্রতারণার ঝুঁকি: ${returned} রিটার্ন, ${delivered} ডেলিভারি`);
+          }
         }
-      );
-      const fraudData = await fraudRes.json();
-      if (fraudData?.fraud_status === true || fraudData?.is_fraud === true) {
-        fraud_reports.push(fraudData.message || "ফ্রড হিসেবে চিহ্নিত");
-      }
-    } catch (_) {
-      // ignore
-    }
 
-    return { parcels, total: parcels.length, delivered, returned, fraud_reports };
-  } catch (e) {
-    console.error("Steadfast search error:", e);
-    return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
+        // 2. Status by phone
+        const statusRes = await fetch(`${domain}/status_by_phone/${encodeURIComponent(phone)}`, {
+          headers: { ...headers, "Content-Type": "application/json" }
+        });
+        if (statusRes.status === 200) {
+          const data = await statusRes.json();
+          const orders = data?.data || data || [];
+          if (Array.isArray(orders) && orders.length > 0) {
+            parcels = orders.map((o: any) => ({
+              id: String(o.consignment_id || o.tracking_code || o.id || ""),
+              status: o.delivery_status || o.status || "Unknown",
+              date: o.created_at || o.updated_at || "",
+              amount: Number(o.cod_amount || o.amount || 0),
+              invoice: o.invoice || "",
+            }));
+            total = parcels.length;
+            delivered = parcels.filter(p => p.status.toLowerCase().includes("deliver")).length;
+            returned = parcels.filter(p => p.status.toLowerCase().includes("return") || p.status.toLowerCase().includes("cancel")).length;
+          }
+        }
+        
+        if (total > 0 || fraud_reports.length > 0) break; // Success
+      } catch (_) {}
+    }
+    if (total > 0 || fraud_reports.length > 0) break; // Success
   }
+
+  return { parcels, total, delivered, returned, fraud_reports };
 }
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
-
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const { phone } = await req.json();
-
     if (!phone || !/^01[3-9]\d{8}$/.test(phone)) {
       return new Response(JSON.stringify({ error: "সঠিক ফোন নম্বর দিন" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" }
       });
     }
-
     const [pathao, steadfast] = await Promise.all([searchPathao(phone), searchSteadfast(phone)]);
-
     return new Response(JSON.stringify({ pathao, steadfast }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { ...corsHeaders, "Content-Type": "application/json" }
     });
   } catch (e) {
     console.error("Function error:", e);
     return new Response(JSON.stringify({ error: "সার্ভারে সমস্যা হয়েছে" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" }
     });
   }
 });

@@ -46,9 +46,12 @@ const statusBadge = (status: string) => {
   return <Badge variant="outline">{status}</Badge>;
 };
 
-const ParcelTable = ({ parcels }: { parcels: ParcelItem[] }) => {
-  if (!parcels || parcels.length === 0) {
+const ParcelTable = ({ parcels, total }: { parcels: ParcelItem[]; total: number }) => {
+  if ((!parcels || parcels.length === 0) && total === 0) {
     return <p className="text-muted-foreground text-center py-8">কোনো পার্সেল পাওয়া যায়নি</p>;
+  }
+  if ((!parcels || parcels.length === 0) && total > 0) {
+    return <p className="text-muted-foreground text-center py-8 italic">পার্সেল ডিটেইলস গোপন রাখা হয়েছে, তবে সামারি চেক করুন</p>;
   }
   return (
     <Table>
@@ -206,7 +209,7 @@ const Results = () => {
                 {data.pathao && <SummaryCards data={data.pathao} />}
                 <Card>
                   <CardContent className="p-0">
-                    <ParcelTable parcels={data.pathao?.parcels || []} />
+                    <ParcelTable parcels={data.pathao?.parcels || []} total={data.pathao?.total || 0} />
                   </CardContent>
                 </Card>
               </TabsContent>
@@ -215,7 +218,7 @@ const Results = () => {
                 {data.steadfast && <SummaryCards data={data.steadfast} />}
                 <Card>
                   <CardContent className="p-0">
-                    <ParcelTable parcels={data.steadfast?.parcels || []} />
+                    <ParcelTable parcels={data.steadfast?.parcels || []} total={data.steadfast?.total || 0} />
                   </CardContent>
                 </Card>
               </TabsContent>
