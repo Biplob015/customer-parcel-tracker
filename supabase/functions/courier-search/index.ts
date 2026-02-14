@@ -20,55 +20,58 @@ interface SearchResponse {
 
 async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   const apiKey = Deno.env.get("HOORIN_API_KEY");
-  if (!apiKey) throw new Error("HOORIN_API_KEY not configured");
+  if (!apiKey) return { total: 0, delivered: 0, returned: 0 };
 
-  const res = await fetch(
-    `https://dash.hoorin.com/api/courier/api?apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`
-  );
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
 
-  console.log(`Hoorin courier status: ${res.status}`);
-  const data = res.ok ? await res.json() : {};
-  console.log("Hoorin response:", JSON.stringify(data));
-
-  const pathaoRaw = data?.Summaries?.Pathao || {};
-
-  return {
-    total: Number(pathaoRaw["Total Delivery"] || pathaoRaw["Total Parcels"] || 0),
-    delivered: Number(pathaoRaw["Successful Delivery"] || pathaoRaw["Delivered Parcels"] || 0),
-    returned: Number(pathaoRaw["Canceled Delivery"] || pathaoRaw["Canceled Parcels"] || 0),
-  };
+  try {
+    const res = await fetch(
+      `https://dash.hoorin.com/api/courier/api?apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timeout);
+    if (!res.ok) return { total: 0, delivered: 0, returned: 0 };
+    const data = await res.json();
+    const p = data?.Summaries?.Pathao || {};
+    return {
+      total: Number(p["Total Delivery"] || p["Total Parcels"] || 0),
+      delivered: Number(p["Successful Delivery"] || p["Delivered Parcels"] || 0),
+      returned: Number(p["Canceled Delivery"] || p["Canceled Parcels"] || 0),
+    };
+  } catch {
+    clearTimeout(timeout);
+    return { total: 0, delivered: 0, returned: 0 };
+  }
 }
 
 async function searchSteadfast(phone: string): Promise<CourierResult> {
   const apiKey = Deno.env.get("STEADFAST_API_KEY");
   const secretKey = Deno.env.get("STEADFAST_SECRET_KEY");
-  if (!apiKey || !secretKey) throw new Error("Steadfast API keys not configured");
+  if (!apiKey || !secretKey) return { total: 0, delivered: 0, returned: 0 };
 
-  // Use Steadfast fraud check / status endpoint to get delivery stats by phone
-  const res = await fetch(
-    `https://portal.packzy.com/api/v1/fraud_check/${encodeURIComponent(phone)}`,
-    {
-      headers: {
-        "Api-Key": apiKey,
-        "Secret-Key": secretKey,
-        "Content-Type": "application/json",
-      },
-    }
-  );
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
 
-  console.log(`Steadfast API status: ${res.status}`);
-  const data = res.ok ? await res.json() : {};
-  console.log("Steadfast response:", JSON.stringify(data));
-
-  const totalParcels = Number(data?.total_parcels || data?.total_parcel || 0);
-  const totalDelivered = Number(data?.total_delivered || data?.delivery_count || 0);
-  const totalCancelled = Number(data?.total_cancelled || data?.total_return || 0);
-
-  return {
-    total: totalParcels || (totalDelivered + totalCancelled),
-    delivered: totalDelivered,
-    returned: totalCancelled,
-  };
+  try {
+    const res = await fetch(
+      `https://portal.packzy.com/api/v1/fraud_check/${encodeURIComponent(phone)}`,
+      {
+        headers: { "Api-Key": apiKey, "Secret-Key": secretKey, "Content-Type": "application/json" },
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timeout);
+    if (!res.ok) return { total: 0, delivered: 0, returned: 0 };
+    const data = await res.json();
+    const totalDelivered = Number(data?.total_delivered || data?.delivery_count || 0);
+    const totalCancelled = Number(data?.total_cancelled || data?.total_return || 0);
+    const totalParcels = Number(data?.total_parcels || data?.total_parcel || 0) || (totalDelivered + totalCancelled);
+    return { total: totalParcels, delivered: totalDelivered, returned: totalCancelled };
+  } catch {
+    clearTimeout(timeout);
+    return { total: 0, delivered: 0, returned: 0 };
+  }
 }
 
 serve(async (req) => {
