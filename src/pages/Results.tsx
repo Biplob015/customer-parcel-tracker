@@ -107,6 +107,8 @@ const Results = () => {
     queryFn: () => fetchResults(phone!),
     enabled: !!phone,
     retry: 1,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
   });
 
   const totalRate = data ? successRate(data.totalSummary) : 0;
