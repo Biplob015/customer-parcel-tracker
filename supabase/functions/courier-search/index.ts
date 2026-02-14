@@ -61,12 +61,55 @@ async function getPathaoToken(): Promise<string> {
   return data.access_token;
 }
 
-async function searchPathao(phone: string): Promise<CourierResult> {
+async function searchPathaoViaFraudBD(phone: string): Promise<CourierResult> {
+  const apiKey = Deno.env.get("FRAUDBD_API_KEY");
+  if (!apiKey) {
+    console.log("FRAUDBD_API_KEY not set, trying direct Pathao API");
+    return searchPathaoDirect(phone);
+  }
+
+  try {
+    const res = await fetch("https://fraudbd.com/api/check-courier-info/pathao", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "api_key": apiKey },
+      body: JSON.stringify({ phone_number: phone }),
+    });
+
+    console.log(`FraudBD Pathao status: ${res.status}`);
+    if (res.status !== 200) {
+      const text = await res.text();
+      console.error("FraudBD error:", text);
+      return searchPathaoDirect(phone);
+    }
+
+    const data = await res.json();
+    console.log("FraudBD Pathao response:", JSON.stringify(data));
+
+    const pathaoData = data?.data?.Summaries?.Pathao || data?.data || {};
+    const total = Number(pathaoData?.total || 0);
+    const delivered = Number(pathaoData?.success || pathaoData?.delivered || 0);
+    const returned = Number(pathaoData?.cancel || pathaoData?.cancelled || 0);
+    const riskLevel = pathaoData?.risk_level || "";
+    const rating = pathaoData?.customer_rating || "";
+    const message = pathaoData?.message || "";
+
+    const fraud_reports: string[] = [];
+    if (riskLevel === "high" || riskLevel === "very_high") {
+      fraud_reports.push(message || `ঝুঁকিপূর্ণ কাস্টমার - Risk: ${riskLevel}`);
+    }
+
+    return { parcels: [], total, delivered, returned, fraud_reports };
+  } catch (e) {
+    console.error("FraudBD error:", e);
+    return searchPathaoDirect(phone);
+  }
+}
+
+async function searchPathaoDirect(phone: string): Promise<CourierResult> {
   try {
     const token = await getPathaoToken();
-    let total = 0, delivered = 0, returned = 0, parcels: ParcelItem[] = [];
+    let total = 0, delivered = 0, returned = 0;
 
-    // 1. Try "user-success-rate" (POST method with phone in body)
     const successRes = await fetch(
       `https://api-hermes.pathao.com/aladdin/api/v1/user-success-rate`,
       { 
@@ -75,43 +118,19 @@ async function searchPathao(phone: string): Promise<CourierResult> {
         body: JSON.stringify({ phone })
       }
     );
-    console.log(`Pathao user-success-rate status: ${successRes.status}`);
     
     if (successRes.status === 200) {
       const summary = await successRes.json();
-      console.log("Pathao summary:", JSON.stringify(summary));
-      delivered = Number(summary?.delivered || summary?.data?.delivered || 0);
-      returned = Number(summary?.cancelled || summary?.data?.cancelled || 0);
-      total = Number(summary?.total_orders || summary?.data?.total_orders || (delivered + returned));
-    }
-
-    // 2. Try orders list (might be restricted but good to check)
-    const ordersRes = await fetch(
-      `https://api-hermes.pathao.com/aladdin/api/v1/orders?phone=${encodeURIComponent(phone)}&per_page=50`,
-      { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
-    );
-    if (ordersRes.status === 200) {
-      const ordersData = await ordersRes.json();
-      const orders = ordersData?.data?.data || ordersData?.data || [];
-      if (Array.isArray(orders)) {
-        parcels = orders.map((o: any) => ({
-          id: String(o.consignment_id || o.order_id || o.id || ""),
-          status: o.order_status || o.status || "Unknown",
-          date: o.created_at || o.updated_at || "",
-          amount: Number(o.cod_amount || o.amount_to_collect || 0),
-          invoice: o.merchant_order_id || "",
-        }));
-        if (parcels.length > 0) {
-          total = parcels.length;
-          delivered = parcels.filter(p => p.status.toLowerCase().includes("deliver")).length;
-          returned = parcels.filter(p => p.status.toLowerCase().includes("return") || p.status.toLowerCase().includes("cancel")).length;
-        }
+      if (!summary?.error) {
+        delivered = Number(summary?.delivered || summary?.data?.delivered || 0);
+        returned = Number(summary?.cancelled || summary?.data?.cancelled || 0);
+        total = Number(summary?.total_orders || summary?.data?.total_orders || (delivered + returned));
       }
     }
 
-    return { parcels, total, delivered, returned, fraud_reports: [] };
+    return { parcels: [], total, delivered, returned, fraud_reports: [] };
   } catch (e) {
-    console.error("Pathao search error:", e);
+    console.error("Pathao direct error:", e);
     return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
   }
 }
@@ -189,7 +208,7 @@ serve(async (req) => {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" }
       });
     }
-    const [pathao, steadfast] = await Promise.all([searchPathao(phone), searchSteadfast(phone)]);
+    const [pathao, steadfast] = await Promise.all([searchPathaoViaFraudBD(phone), searchSteadfast(phone)]);
     return new Response(JSON.stringify({ pathao, steadfast }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" }
     });
