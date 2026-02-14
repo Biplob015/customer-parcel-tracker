@@ -1,1 +1,4 @@
 project_id = "zighrfnokjagstrwidiw"
+
+[functions.courier-search]
+verify_jwt = false
