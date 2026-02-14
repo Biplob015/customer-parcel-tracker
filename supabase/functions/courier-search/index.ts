@@ -138,10 +138,10 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
         if (fraudRes.status === 200) {
           const fraudData = await fraudRes.json();
           console.log(`Steadfast fraud data (${domain}):`, JSON.stringify(fraudData));
-          total = Number(fraudData?.total_parcel || fraudData?.total_orders || 0);
+          total = Number(fraudData?.total_parcels || fraudData?.total_parcel || fraudData?.total_orders || 0);
           delivered = Number(fraudData?.total_delivered || fraudData?.delivered || 0);
-          returned = Number(fraudData?.total_returned || fraudData?.returned || 0);
-          if (fraudData?.fraud_status || (returned > 0 && delivered === 0)) {
+          returned = Number(fraudData?.total_cancelled || fraudData?.total_returned || fraudData?.returned || 0);
+          if (fraudData?.fraud_status || fraudData?.total_fraud_reports?.length > 0) {
             fraud_reports.push(fraudData.message || `প্রতারণার ঝুঁকি: ${returned} রিটার্ন, ${delivered} ডেলিভারি`);
           }
         }
