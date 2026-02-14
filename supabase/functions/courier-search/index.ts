@@ -23,19 +23,42 @@ interface CourierResult {
 }
 
 async function getPathaoToken(): Promise<string> {
+  const clientId = Deno.env.get("PATHAO_CLIENT_ID");
+  const clientSecret = Deno.env.get("PATHAO_CLIENT_SECRET");
+  const email = Deno.env.get("PATHAO_EMAIL");
+  const password = Deno.env.get("PATHAO_PASSWORD");
+
+  if (!clientId || !clientSecret || !email || !password) {
+    throw new Error("Missing Pathao credentials");
+  }
+
   const res = await fetch("https://api-hermes.pathao.com/aladdin/api/v1/issue-token", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      client_id: Deno.env.get("PATHAO_CLIENT_ID"),
-      client_secret: Deno.env.get("PATHAO_CLIENT_SECRET"),
-      username: Deno.env.get("PATHAO_EMAIL"),
-      password: Deno.env.get("PATHAO_PASSWORD"),
+      client_id: clientId,
+      client_secret: clientSecret,
+      username: email,
+      password: password,
       grant_type: "password",
     }),
   });
-  const data = await res.json();
-  if (!data.access_token) throw new Error("Pathao auth failed");
+  
+  const text = await res.text();
+  console.log(`Pathao token status: ${res.status}`);
+  
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    console.error("Pathao token parse error:", text);
+    throw new Error("Pathao auth failed: Invalid JSON");
+  }
+  
+  if (!data.access_token) {
+    console.error("Pathao token error response:", data);
+    throw new Error("Pathao auth failed: No access token");
+  }
   return data.access_token;
 }
 
@@ -43,7 +66,6 @@ async function searchPathao(phone: string): Promise<CourierResult> {
   try {
     const token = await getPathaoToken();
 
-    // Pathao merchant API - get orders filtered by phone
     const res = await fetch(
       `https://api-hermes.pathao.com/aladdin/api/v1/orders?phone=${encodeURIComponent(phone)}&per_page=100`,
       {
@@ -72,17 +94,21 @@ async function searchPathao(phone: string): Promise<CourierResult> {
 
     return { parcels, total: parcels.length, delivered, returned, fraud_reports: [] };
   } catch (e) {
-    console.error("Pathao error:", e);
+    console.error("Pathao search error:", e);
     return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
   }
 }
 
 async function searchSteadfast(phone: string): Promise<CourierResult> {
   try {
-    const apiKey = Deno.env.get("STEADFAST_API_KEY")!;
-    const secretKey = Deno.env.get("STEADFAST_SECRET_KEY")!;
+    const apiKey = Deno.env.get("STEADFAST_API_KEY");
+    const secretKey = Deno.env.get("STEADFAST_SECRET_KEY");
 
-    // Search by recipient phone
+    if (!apiKey || !secretKey) {
+      console.error("Missing Steadfast credentials");
+      return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
+    }
+
     const res = await fetch(
       `https://portal.steadfast.com.bd/api/v1/status_by_phone/${encodeURIComponent(phone)}`,
       {
@@ -93,7 +119,18 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
         },
       }
     );
-    const data = await res.json();
+    
+    const text = await res.text();
+    console.log(`Steadfast status_by_phone status: ${res.status}`);
+    
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      console.error("Steadfast parse error:", text.substring(0, 500));
+      return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
+    }
+    
     const orders = data?.data || data || [];
 
     const parcels: ParcelItem[] = Array.isArray(orders)
@@ -127,12 +164,12 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
         fraud_reports.push(fraudData.message || "ফ্রড হিসেবে চিহ্নিত");
       }
     } catch (_) {
-      // fraud endpoint may not exist
+      // ignore
     }
 
     return { parcels, total: parcels.length, delivered, returned, fraud_reports };
   } catch (e) {
-    console.error("Steadfast error:", e);
+    console.error("Steadfast search error:", e);
     return { parcels: [], total: 0, delivered: 0, returned: 0, fraud_reports: [] };
   }
 }
@@ -158,7 +195,7 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
-    console.error("Error:", e);
+    console.error("Function error:", e);
     return new Response(JSON.stringify({ error: "সার্ভারে সমস্যা হয়েছে" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },

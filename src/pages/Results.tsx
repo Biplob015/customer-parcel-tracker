@@ -74,7 +74,7 @@ const ParcelTable = ({ parcels }: { parcels: ParcelItem[] }) => {
   );
 };
 
-const SummaryCards = ({ data, label }: { data: CourierResult; label: string }) => (
+const SummaryCards = ({ data }: { data: CourierResult }) => (
   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
     <Card>
       <CardContent className="p-4 text-center">
@@ -203,7 +203,7 @@ const Results = () => {
               </TabsList>
 
               <TabsContent value="pathao" className="space-y-4">
-                {data.pathao && <SummaryCards data={data.pathao} label="Pathao" />}
+                {data.pathao && <SummaryCards data={data.pathao} />}
                 <Card>
                   <CardContent className="p-0">
                     <ParcelTable parcels={data.pathao?.parcels || []} />
@@ -212,7 +212,7 @@ const Results = () => {
               </TabsContent>
 
               <TabsContent value="steadfast" className="space-y-4">
-                {data.steadfast && <SummaryCards data={data.steadfast} label="Steadfast" />}
+                {data.steadfast && <SummaryCards data={data.steadfast} />}
                 <Card>
                   <CardContent className="p-0">
                     <ParcelTable parcels={data.steadfast?.parcels || []} />
