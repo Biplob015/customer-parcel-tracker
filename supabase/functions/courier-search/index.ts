@@ -66,10 +66,14 @@ async function searchPathao(phone: string): Promise<CourierResult> {
     const token = await getPathaoToken();
     let total = 0, delivered = 0, returned = 0, parcels: ParcelItem[] = [];
 
-    // 1. Try "user-success-rate" (New endpoint for phone check)
+    // 1. Try "user-success-rate" (POST method with phone in body)
     const successRes = await fetch(
-      `https://api-hermes.pathao.com/aladdin/api/v1/user-success-rate?phone=${encodeURIComponent(phone)}`,
-      { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
+      `https://api-hermes.pathao.com/aladdin/api/v1/user-success-rate`,
+      { 
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ phone })
+      }
     );
     console.log(`Pathao user-success-rate status: ${successRes.status}`);
     
