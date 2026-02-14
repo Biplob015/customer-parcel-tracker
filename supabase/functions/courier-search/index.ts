@@ -15,59 +15,60 @@ interface CourierResult {
 interface SearchResponse {
   pathao: CourierResult;
   steadfast: CourierResult;
-  redx: CourierResult;
   totalSummary: CourierResult;
 }
 
-async function searchViaHoorin(phone: string): Promise<SearchResponse> {
+async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   const apiKey = Deno.env.get("HOORIN_API_KEY");
   if (!apiKey) throw new Error("HOORIN_API_KEY not configured");
 
-  const [courierRes, sheetRes] = await Promise.all([
-    fetch(`https://dash.hoorin.com/api/courier/api?apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`),
-    fetch(`https://dash.hoorin.com/api/courier/sheet?apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`),
-  ]);
+  const res = await fetch(
+    `https://dash.hoorin.com/api/courier/api?apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`
+  );
 
-  console.log(`Hoorin courier status: ${courierRes.status}, sheet status: ${sheetRes.status}`);
+  console.log(`Hoorin courier status: ${res.status}`);
+  const data = res.ok ? await res.json() : {};
+  console.log("Hoorin response:", JSON.stringify(data));
 
-  const courierData = courierRes.ok ? await courierRes.json() : {};
-  const sheetData = sheetRes.ok ? await sheetRes.json() : {};
+  const pathaoRaw = data?.Summaries?.Pathao || {};
 
-  console.log("Hoorin courier response:", JSON.stringify(courierData));
-  console.log("Hoorin sheet response:", JSON.stringify(sheetData));
-
-  const summaries = courierData?.Summaries || {};
-
-  const pathaoRaw = summaries?.Pathao || {};
-  const steadfastRaw = summaries?.Steadfast || {};
-  const redxRaw = summaries?.RedX || {};
-
-  const pathao: CourierResult = {
+  return {
     total: Number(pathaoRaw["Total Delivery"] || pathaoRaw["Total Parcels"] || 0),
     delivered: Number(pathaoRaw["Successful Delivery"] || pathaoRaw["Delivered Parcels"] || 0),
     returned: Number(pathaoRaw["Canceled Delivery"] || pathaoRaw["Canceled Parcels"] || 0),
   };
+}
 
-  const steadfast: CourierResult = {
-    total: Number(steadfastRaw["Total Parcels"] || 0),
-    delivered: Number(steadfastRaw["Delivered Parcels"] || 0),
-    returned: Number(steadfastRaw["Canceled Parcels"] || 0),
+async function searchSteadfast(phone: string): Promise<CourierResult> {
+  const apiKey = Deno.env.get("STEADFAST_API_KEY");
+  const secretKey = Deno.env.get("STEADFAST_SECRET_KEY");
+  if (!apiKey || !secretKey) throw new Error("Steadfast API keys not configured");
+
+  // Use Steadfast fraud check / status endpoint to get delivery stats by phone
+  const res = await fetch(
+    `https://portal.packzy.com/api/v1/fraud_check/${encodeURIComponent(phone)}`,
+    {
+      headers: {
+        "Api-Key": apiKey,
+        "Secret-Key": secretKey,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  console.log(`Steadfast API status: ${res.status}`);
+  const data = res.ok ? await res.json() : {};
+  console.log("Steadfast response:", JSON.stringify(data));
+
+  const totalParcels = Number(data?.total_parcels || data?.total_parcel || 0);
+  const totalDelivered = Number(data?.total_delivered || data?.delivery_count || 0);
+  const totalCancelled = Number(data?.total_cancelled || data?.total_return || 0);
+
+  return {
+    total: totalParcels || (totalDelivered + totalCancelled),
+    delivered: totalDelivered,
+    returned: totalCancelled,
   };
-
-  const redx: CourierResult = {
-    total: Number(redxRaw["Total Parcels"] || 0),
-    delivered: Number(redxRaw["Delivered Parcels"] || 0),
-    returned: Number(redxRaw["Canceled Parcels"] || 0),
-  };
-
-  const totalRaw = sheetData?.totalSummary || {};
-  const totalSummary: CourierResult = {
-    total: Number(totalRaw["Total Parcels"] || 0),
-    delivered: Number(totalRaw["Delivered Parcels"] || 0),
-    returned: Number(totalRaw["Canceled Parcels"] || 0),
-  };
-
-  return { pathao, steadfast, redx, totalSummary };
 }
 
 serve(async (req) => {
@@ -79,7 +80,19 @@ serve(async (req) => {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" }
       });
     }
-    const result = await searchViaHoorin(phone);
+
+    const [pathao, steadfast] = await Promise.all([
+      searchPathaoViaHoorin(phone),
+      searchSteadfast(phone),
+    ]);
+
+    const totalSummary: CourierResult = {
+      total: pathao.total + steadfast.total,
+      delivered: pathao.delivered + steadfast.delivered,
+      returned: pathao.returned + steadfast.returned,
+    };
+
+    const result: SearchResponse = { pathao, steadfast, totalSummary };
     return new Response(JSON.stringify(result), {
       headers: { ...corsHeaders, "Content-Type": "application/json" }
     });
