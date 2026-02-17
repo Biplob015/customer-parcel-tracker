@@ -23,7 +23,7 @@ async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   if (!apiKey) return { total: 0, delivered: 0, returned: 0 };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
     const res = await fetch(
@@ -51,7 +51,7 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
   if (!apiKey || !secretKey) return { total: 0, delivered: 0, returned: 0 };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
     const res = await fetch(
