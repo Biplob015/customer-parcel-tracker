@@ -12,9 +12,14 @@ interface CourierResult {
   returned: number;
 }
 
+interface BdCourierData {
+  couriers: Array<{ name: string; logo: string; status: string; total_parcel?: number; success_parcel?: number; cancel_parcel?: number }>;
+}
+
 interface SearchResponse {
   pathao: CourierResult;
   steadfast: CourierResult;
+  bdcourier: BdCourierData | null;
   totalSummary: CourierResult;
 }
 
@@ -74,6 +79,36 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
   }
 }
 
+async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
+  const apiKey = Deno.env.get("BDCOURIER_API_KEY");
+  if (!apiKey) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const res = await fetch("https://api.bdcourier.com/courier-check", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ phone }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.status === "success" && data?.data?.couriers) {
+      return { couriers: data.data.couriers };
+    }
+    return null;
+  } catch {
+    clearTimeout(timeout);
+    return null;
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
@@ -84,9 +119,10 @@ serve(async (req) => {
       });
     }
 
-    const [pathao, steadfast] = await Promise.all([
+    const [pathao, steadfast, bdcourier] = await Promise.all([
       searchPathaoViaHoorin(phone),
       searchSteadfast(phone),
+      searchBdCourier(phone),
     ]);
 
     const totalSummary: CourierResult = {
@@ -95,7 +131,7 @@ serve(async (req) => {
       returned: pathao.returned + steadfast.returned,
     };
 
-    const result: SearchResponse = { pathao, steadfast, totalSummary };
+    const result: SearchResponse = { pathao, steadfast, bdcourier, totalSummary };
     return new Response(JSON.stringify(result), {
       headers: { ...corsHeaders, "Content-Type": "application/json" }
     });
