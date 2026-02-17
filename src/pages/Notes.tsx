@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -329,7 +329,13 @@ const Notes = () => {
                 <div className="absolute inset-0 bg-primary/20 rounded-full blur-lg" />
               </div>
             </Link>
-            <h1 className="text-xl font-bold gradient-text">কুরিয়ার নোট</h1>
+            <div className="flex items-center gap-2">
+              <div className="relative p-1.5 rounded-xl bg-gradient-to-br from-primary/20 to-accent/20">
+                <Truck className="h-5 w-5 text-primary" />
+                <div className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-success animate-pulse" />
+              </div>
+              <h1 className="text-xl font-bold gradient-text">কুরিয়ার নোট</h1>
+            </div>
           </div>
           <ThemeToggle />
         </div>
