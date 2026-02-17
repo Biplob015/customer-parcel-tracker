@@ -26,38 +26,34 @@ interface SearchResponse {
 // In-memory cache (5 min TTL)
 const cache = new Map<string, { data: SearchResponse; ts: number }>();
 const CACHE_TTL = 5 * 60 * 1000;
-const TIMEOUT = 3000;
-const HOORIN_TIMEOUT = 6000;
+const TIMEOUT = 2000;
+const HOORIN_TIMEOUT = 4000;
 
-async function searchPathaoViaHoorin(phone: string, retries = 2): Promise<CourierResult> {
+async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   const apiKey = Deno.env.get("HOORIN_API_KEY");
   if (!apiKey) return { total: 0, delivered: 0, returned: 0 };
 
-  for (let attempt = 0; attempt < retries; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), HOORIN_TIMEOUT);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), HOORIN_TIMEOUT);
 
-    try {
-      const res = await fetch(
-        `https://dash.hoorin.com/api/courier/api?apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`,
-        { signal: controller.signal }
-      );
-      clearTimeout(timeout);
-      if (!res.ok) continue;
-      const data = await res.json();
-      const p = data?.Summaries?.Pathao || {};
-      const result: CourierResult = {
-        total: Number(p["Total Delivery"] || p["Total Parcels"] || 0),
-        delivered: Number(p["Successful Delivery"] || p["Delivered Parcels"] || 0),
-        returned: Number(p["Canceled Delivery"] || p["Canceled Parcels"] || 0),
-      };
-      if (result.total > 0) return result;
-      // If total is 0, retry
-    } catch {
-      clearTimeout(timeout);
-    }
+  try {
+    const res = await fetch(
+      `https://dash.hoorin.com/api/courier/api?apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timeout);
+    if (!res.ok) return { total: 0, delivered: 0, returned: 0 };
+    const data = await res.json();
+    const p = data?.Summaries?.Pathao || {};
+    return {
+      total: Number(p["Total Delivery"] || p["Total Parcels"] || 0),
+      delivered: Number(p["Successful Delivery"] || p["Delivered Parcels"] || 0),
+      returned: Number(p["Canceled Delivery"] || p["Canceled Parcels"] || 0),
+    };
+  } catch {
+    clearTimeout(timeout);
+    return { total: 0, delivered: 0, returned: 0 };
   }
-  return { total: 0, delivered: 0, returned: 0 };
 }
 
 async function searchSteadfast(phone: string): Promise<CourierResult> {
@@ -166,6 +162,16 @@ serve(async (req) => {
         steadfast.total = bdSteadfast.total_parcel || 0;
         steadfast.delivered = bdSteadfast.success_parcel || 0;
         steadfast.returned = bdSteadfast.cancel_parcel || 0;
+      }
+    }
+
+    // Fallback: Pathao (Hoorin) ফেইল হলে BD Courier থেকে ডাটা নাও
+    if (pathao.total === 0 && bdcourier) {
+      const bdPathao = bdcourier.couriers.find(c => c.name.toLowerCase().includes("pathao"));
+      if (bdPathao && (bdPathao.total_parcel || 0) > 0) {
+        pathao.total = bdPathao.total_parcel || 0;
+        pathao.delivered = bdPathao.success_parcel || 0;
+        pathao.returned = bdPathao.cancel_parcel || 0;
       }
     }
 
