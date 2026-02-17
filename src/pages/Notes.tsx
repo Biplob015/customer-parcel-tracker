@@ -45,7 +45,6 @@ const Notes = () => {
   const [deliveryDate, setDeliveryDate] = useState<Date>(new Date());
   const [returnDate, setReturnDate] = useState<Date>(new Date());
 
-  // View/Edit states
   const [viewNote, setViewNote] = useState<CourierNote | null>(null);
   const [viewDialogOpen, setViewDialogOpen] = useState(false);
   const [editNote, setEditNote] = useState<CourierNote | null>(null);
@@ -72,7 +71,6 @@ const Notes = () => {
     enabled: !!viewNote?.id && viewDialogOpen,
   });
 
-  // Fetch pending notes
   const { data: pendingNotes = [] } = useQuery({
     queryKey: ["courier-notes", "pending"],
     queryFn: async () => {
@@ -86,7 +84,6 @@ const Notes = () => {
     },
   });
 
-  // Fetch delivered notes by date
   const { data: deliveredNotes = [] } = useQuery({
     queryKey: ["courier-notes", "delivered", format(deliveryDate, "yyyy-MM-dd")],
     queryFn: async () => {
@@ -106,7 +103,6 @@ const Notes = () => {
     },
   });
 
-  // Fetch returned notes by date
   const { data: returnedNotes = [] } = useQuery({
     queryKey: ["courier-notes", "returned", format(returnDate, "yyyy-MM-dd")],
     queryFn: async () => {
@@ -126,7 +122,6 @@ const Notes = () => {
     },
   });
 
-  // Filter by search query
   const filterByPhone = (notes: CourierNote[]) => {
     if (!searchQuery.trim()) return notes;
     return notes.filter((n) => n.customer_phone.includes(searchQuery.trim()));
@@ -135,7 +130,6 @@ const Notes = () => {
   const filteredDelivered = filterByPhone(deliveredNotes);
   const filteredReturned = filterByPhone(returnedNotes);
 
-  // Create note mutation
   const createNote = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.from("courier_notes").insert({
@@ -156,7 +150,6 @@ const Notes = () => {
     },
   });
 
-  // Update status mutation
   const updateStatus = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
       const { error } = await supabase
@@ -170,11 +163,9 @@ const Notes = () => {
     },
   });
 
-  // Edit note mutation
   const editNoteMutation = useMutation({
     mutationFn: async () => {
       if (!editNote) return;
-      // Save edit history
       const { error: histError } = await supabase.from("courier_note_edits").insert({
         note_id: editNote.id,
         old_issue: editNote.issue,
@@ -184,7 +175,6 @@ const Notes = () => {
       });
       if (histError) throw histError;
 
-      // Update the note
       const { error } = await supabase
         .from("courier_notes")
         .update({
@@ -238,12 +228,12 @@ const Notes = () => {
   const DateFilter = ({ date, onSelect }: { date: Date; onSelect: (d: Date | undefined) => void }) => (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" className="gap-2 text-sm">
+        <Button variant="outline" className="gap-2 text-sm glass border-white/30">
           <CalendarIcon className="h-4 w-4" />
           {format(date, "dd MMM yyyy")}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PopoverContent className="w-auto p-0 glass-strong" align="start">
         <Calendar
           mode="single"
           selected={date}
@@ -255,8 +245,14 @@ const Notes = () => {
     </Popover>
   );
 
+  const statusBorderClass = (status: string) => {
+    if (status === "pending") return "status-border-pending";
+    if (status === "delivered") return "status-border-delivered";
+    return "status-border-returned";
+  };
+
   const NoteCard = ({ note, showActions }: { note: CourierNote; showActions?: boolean }) => (
-    <Card className="border shadow-sm">
+    <Card className={cn("glass card-hover border-white/30", statusBorderClass(note.status))}>
       <CardContent className="p-4 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -269,19 +265,17 @@ const Notes = () => {
         </div>
         <p className="text-sm text-muted-foreground">{note.issue}</p>
 
-        {/* Edit info badge */}
         {note.edit_count > 0 && (
           <p className="text-xs text-muted-foreground flex items-center gap-1">
             <Pencil className="h-3 w-3" /> {note.edit_count}বার এডিট হয়েছে
           </p>
         )}
 
-        {/* View & Edit buttons */}
         <div className="flex gap-2 pt-1">
-          <Button size="sm" variant="outline" className="gap-1 flex-1" onClick={() => openView(note)}>
+          <Button size="sm" variant="outline" className="gap-1 flex-1 glass border-white/30 hover:border-primary/40" onClick={() => openView(note)}>
             <Eye className="h-3.5 w-3.5" /> ভিউ
           </Button>
-          <Button size="sm" variant="outline" className="gap-1 flex-1" onClick={() => openEdit(note)}>
+          <Button size="sm" variant="outline" className="gap-1 flex-1 glass border-white/30 hover:border-accent/40" onClick={() => openEdit(note)}>
             <Pencil className="h-3.5 w-3.5" /> এডিট
           </Button>
         </div>
@@ -290,7 +284,7 @@ const Notes = () => {
           <div className="flex gap-2">
             <Button
               size="sm"
-              className="bg-success hover:bg-success/90 text-success-foreground gap-1 flex-1"
+              className="gap-1 flex-1 bg-gradient-to-r from-success to-success/80 text-success-foreground hover:from-success/90 hover:to-success/70 shadow-md"
               onClick={() => updateStatus.mutate({ id: note.id, status: "delivered" })}
               disabled={updateStatus.isPending}
             >
@@ -298,8 +292,7 @@ const Notes = () => {
             </Button>
             <Button
               size="sm"
-              variant="destructive"
-              className="gap-1 flex-1"
+              className="gap-1 flex-1 bg-gradient-to-r from-destructive to-destructive/80 text-destructive-foreground hover:from-destructive/90 hover:to-destructive/70 shadow-md"
               onClick={() => updateStatus.mutate({ id: note.id, status: "returned" })}
               disabled={updateStatus.isPending}
             >
@@ -317,21 +310,30 @@ const Notes = () => {
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen mesh-bg">
+      {/* Background blobs */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div className="absolute top-[-10%] right-[-10%] w-[400px] h-[400px] rounded-full bg-primary/[0.05] animate-blob" />
+        <div className="absolute bottom-[-10%] left-[-5%] w-[350px] h-[350px] rounded-full bg-accent/[0.05] animate-blob" style={{ animationDelay: "4s" }} />
+      </div>
+
       {/* Header */}
-      <header className="border-b bg-gradient-to-r from-primary/10 to-primary/5">
+      <header className="sticky top-0 z-50 glass-strong border-b border-white/20">
         <div className="container mx-auto px-4 py-4 flex items-center gap-3">
-          <Link to="/" className="flex items-center gap-2">
-            <ArrowLeft className="h-5 w-5 text-muted-foreground" />
-            <img src={logo} alt="Quick-Shop" className="h-8 w-8" />
+          <Link to="/" className="flex items-center gap-2 group">
+            <ArrowLeft className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
+            <div className="relative">
+              <img src={logo} alt="Quick-Shop" className="h-8 w-8 relative z-10" />
+              <div className="absolute inset-0 bg-primary/20 rounded-full blur-lg" />
+            </div>
           </Link>
-          <h1 className="text-xl font-bold text-foreground">কুরিয়ার নোট</h1>
+          <h1 className="text-xl font-bold gradient-text">কুরিয়ার নোট</h1>
         </div>
       </header>
 
-      <main className="container mx-auto px-4 py-6 max-w-2xl space-y-4">
+      <main className="container mx-auto px-4 py-6 max-w-2xl space-y-4 relative z-10">
         {/* Search + Create */}
-        <div className="flex gap-2">
+        <div className="flex gap-2 animate-slide-up">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -339,24 +341,24 @@ const Notes = () => {
               placeholder="নম্বর দিয়ে সার্চ করুন..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9"
+              className="pl-9 input-glow bg-white/50 border-white/40"
               maxLength={11}
             />
           </div>
-          <Button onClick={() => setDialogOpen(true)} className="gap-1.5 shrink-0">
+          <Button onClick={() => setDialogOpen(true)} className="gap-1.5 shrink-0 gradient-btn rounded-xl animate-pulse-glow">
             <Plus className="h-4 w-4" /> নতুন নোট
           </Button>
         </div>
 
-        <Tabs defaultValue="pending" className="space-y-4">
-          <TabsList className="grid grid-cols-3 w-full">
-            <TabsTrigger value="pending" className="gap-1">
+        <Tabs defaultValue="pending" className="space-y-4 animate-slide-up" style={{ animationDelay: "0.1s" }}>
+          <TabsList className="grid grid-cols-3 w-full glass-strong border-white/30 p-1 rounded-2xl">
+            <TabsTrigger value="pending" className="gap-1 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
               <AlertCircle className="h-3.5 w-3.5" /> পেন্ডিং ({filteredPending.length})
             </TabsTrigger>
-            <TabsTrigger value="delivered" className="gap-1">
+            <TabsTrigger value="delivered" className="gap-1 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-success data-[state=active]:to-success/80 data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
               <CheckCircle2 className="h-3.5 w-3.5" /> ডেলিভারি
             </TabsTrigger>
-            <TabsTrigger value="returned" className="gap-1">
+            <TabsTrigger value="returned" className="gap-1 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-destructive data-[state=active]:to-destructive/80 data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
               <RotateCcw className="h-3.5 w-3.5" /> রিটার্ন
             </TabsTrigger>
           </TabsList>
@@ -391,23 +393,23 @@ const Notes = () => {
 
       {/* Create Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md glass-strong border-white/30 rounded-2xl">
           <DialogHeader>
-            <DialogTitle>নতুন নোট তৈরি করুন</DialogTitle>
+            <DialogTitle className="gradient-text">নতুন নোট তৈরি করুন</DialogTitle>
             <DialogDescription>কাস্টমারের তথ্য ও সমস্যা লিখুন</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
-              <Input type="tel" placeholder="01XXXXXXXXX" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={11} />
+              <Input type="tel" placeholder="01XXXXXXXXX" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={11} className="input-glow bg-white/50 border-white/40" />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
-              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={issue} onChange={(e) => setIssue(e.target.value)} rows={3} />
+              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={issue} onChange={(e) => setIssue(e.target.value)} rows={3} className="input-glow bg-white/50 border-white/40" />
             </div>
           </div>
           <DialogFooter>
-            <Button onClick={handleCreate} disabled={createNote.isPending} className="w-full">
+            <Button onClick={handleCreate} disabled={createNote.isPending} className="w-full gradient-btn rounded-xl">
               {createNote.isPending ? "তৈরি হচ্ছে..." : "নোট তৈরি করুন"}
             </Button>
           </DialogFooter>
@@ -416,23 +418,23 @@ const Notes = () => {
 
       {/* Edit Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md glass-strong border-white/30 rounded-2xl">
           <DialogHeader>
-            <DialogTitle>নোট এডিট করুন</DialogTitle>
+            <DialogTitle className="gradient-text">নোট এডিট করুন</DialogTitle>
             <DialogDescription>তথ্য পরিবর্তন করে সেভ করুন</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
-              <Input type="tel" placeholder="01XXXXXXXXX" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} maxLength={11} />
+              <Input type="tel" placeholder="01XXXXXXXXX" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} maxLength={11} className="input-glow bg-white/50 border-white/40" />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
-              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={editIssue} onChange={(e) => setEditIssue(e.target.value)} rows={3} />
+              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={editIssue} onChange={(e) => setEditIssue(e.target.value)} rows={3} className="input-glow bg-white/50 border-white/40" />
             </div>
           </div>
           <DialogFooter>
-            <Button onClick={handleEdit} disabled={editNoteMutation.isPending} className="w-full">
+            <Button onClick={handleEdit} disabled={editNoteMutation.isPending} className="w-full gradient-btn rounded-xl">
               {editNoteMutation.isPending ? "আপডেট হচ্ছে..." : "সেভ করুন"}
             </Button>
           </DialogFooter>
@@ -441,15 +443,14 @@ const Notes = () => {
 
       {/* View Dialog */}
       <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
-        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto glass-strong border-white/30 rounded-2xl">
           <DialogHeader>
-            <DialogTitle>নোট বিস্তারিত</DialogTitle>
+            <DialogTitle className="gradient-text">নোট বিস্তারিত</DialogTitle>
             <DialogDescription>নোটের সম্পূর্ণ তথ্য ও এডিট হিস্টোরি</DialogDescription>
           </DialogHeader>
           {viewNote && (
             <div className="space-y-4">
-              {/* Current info */}
-              <div className="space-y-2 p-3 rounded-lg bg-secondary/50">
+              <div className="space-y-2 p-3 rounded-xl glass">
                 <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                   <Phone className="h-4 w-4 text-primary" /> {viewNote.customer_phone}
                 </div>
@@ -463,14 +464,13 @@ const Notes = () => {
                 </div>
               </div>
 
-              {/* Edit History */}
               {editHistory.length > 0 && (
                 <>
                   <Separator />
                   <div className="space-y-3">
                     <h4 className="text-sm font-semibold text-foreground">এডিট হিস্টোরি</h4>
-                    {editHistory.map((edit, i) => (
-                      <div key={edit.id} className="p-3 rounded-lg border bg-card space-y-1.5">
+                    {editHistory.map((edit) => (
+                      <div key={edit.id} className="p-3 rounded-xl glass space-y-1.5">
                         <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                           <Clock className="h-3 w-3" /> {format(new Date(edit.edited_at), "dd MMM yyyy, hh:mm:ss a")}
                         </p>
