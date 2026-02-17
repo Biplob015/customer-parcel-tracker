@@ -52,7 +52,7 @@ const CourierSection = ({ title, data, emoji, delay }: { title: string; data: Co
 
   return (
     <div
-      className="space-y-3 p-5 rounded-xl border bg-card shadow-sm hover:shadow-md transition-all duration-300 animate-fade-in"
+      className="space-y-3 p-5 rounded-xl glass card-hover animate-fade-in"
       style={{ animationDelay: delay }}
     >
       <div className="flex items-center gap-2">
@@ -93,7 +93,7 @@ const CourierSection = ({ title, data, emoji, delay }: { title: string; data: Co
 const LoadingSkeleton = () => (
   <div className="space-y-4">
     {[0, 1, 2].map((i) => (
-      <div key={i} className="p-5 rounded-xl border space-y-3 animate-fade-in" style={{ animationDelay: `${i * 100}ms` }}>
+      <div key={i} className="p-5 rounded-xl glass space-y-3 animate-fade-in" style={{ animationDelay: `${i * 100}ms` }}>
         <Skeleton className="h-5 w-32" />
         <div className="grid grid-cols-3 gap-3">
           <Skeleton className="h-16 rounded-lg" />
@@ -114,7 +114,6 @@ const Index = () => {
   const [searchPhone, setSearchPhone] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  // Prefetch: 11 ডিজিট ভ্যালিড নম্বর হলেই ব্যাকগ্রাউন্ডে API কল শুরু
   useEffect(() => {
     const cleaned = phone.replace(/\s|-/g, "");
     if (/^01[3-9]\d{8}$/.test(cleaned)) {
@@ -156,16 +155,26 @@ const Index = () => {
   const totalRateColor = totalSuccessRate >= 70 ? "text-success" : totalSuccessRate >= 40 ? "text-warning" : "text-destructive";
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen mesh-bg">
+      {/* Animated background blobs */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] rounded-full bg-primary/[0.05] animate-blob" />
+        <div className="absolute top-[20%] right-[-10%] w-[400px] h-[400px] rounded-full bg-accent/[0.05] animate-blob" style={{ animationDelay: "3s" }} />
+        <div className="absolute bottom-[-10%] left-[30%] w-[450px] h-[450px] rounded-full bg-[hsla(330,80%,60%,0.04)] animate-blob" style={{ animationDelay: "6s" }} />
+      </div>
+
       {/* Header */}
-      <header className="border-b bg-gradient-to-r from-primary/10 to-primary/5">
+      <header className="sticky top-0 z-50 glass-strong border-b border-white/20">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src={logo} alt="Quick-Shop" className="h-8 w-8" />
-            <h1 className="text-xl font-bold text-foreground">Quick-Shop</h1>
+            <div className="relative">
+              <img src={logo} alt="Quick-Shop" className="h-9 w-9 relative z-10" />
+              <div className="absolute inset-0 bg-primary/20 rounded-full blur-lg" />
+            </div>
+            <h1 className="text-xl font-bold gradient-text">Quick-Shop</h1>
           </div>
           <Link to="/notes">
-            <Button variant="outline" size="sm" className="gap-1.5">
+            <Button variant="outline" size="sm" className="gap-1.5 glass border-primary/20 hover:border-primary/40 transition-colors">
               <StickyNote className="h-4 w-4" /> কুরিয়ার নোট
             </Button>
           </Link>
@@ -173,11 +182,13 @@ const Index = () => {
       </header>
 
       {/* Hero */}
-      <main className="container mx-auto px-4 py-16 md:py-24">
+      <main className="container mx-auto px-4 py-16 md:py-24 relative z-10">
         <div className="max-w-2xl mx-auto text-center space-y-8">
-          <div className="space-y-4">
-            <h2 className="text-3xl md:text-5xl font-bold text-foreground leading-tight">
-              কাস্টমার হিস্টোরি যাচাই করুন
+          <div className="space-y-4 animate-slide-up">
+            <h2 className="text-3xl md:text-5xl font-bold leading-tight">
+              <span className="gradient-text">কাস্টমার হিস্টোরি</span>
+              <br />
+              <span className="text-foreground">যাচাই করুন</span>
             </h2>
             <p className="text-lg text-muted-foreground">
               ফোন নম্বর দিয়ে Pathao ও Steadfast কুরিয়ারের পার্সেল হিস্টোরি দেখুন
@@ -185,65 +196,61 @@ const Index = () => {
           </div>
 
           {/* Search */}
-          <Card className="border-2 border-primary/20 shadow-lg">
-            <CardContent className="p-6">
-              <div className="flex flex-col sm:flex-row gap-3">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-                  <Input
-                    type="tel"
-                    placeholder="ফোন নম্বর লিখুন (01XXXXXXXXX)"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                    className="pl-10 h-12 text-lg"
-                    maxLength={11}
-                  />
+          <div className="animate-slide-up" style={{ animationDelay: "0.15s" }}>
+            <Card className="glass-strong shadow-xl border-white/30">
+              <CardContent className="p-6">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
+                    <Input
+                      type="tel"
+                      placeholder="ফোন নম্বর লিখুন (01XXXXXXXXX)"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+                      className="pl-10 h-12 text-lg input-glow bg-white/50 border-white/40"
+                      maxLength={11}
+                    />
+                  </div>
+                  <Button
+                    onClick={handleSearch}
+                    size="lg"
+                    className="h-12 px-8 text-base font-semibold gradient-btn rounded-xl animate-pulse-glow"
+                    disabled={isLoading}
+                  >
+                    {isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : "সার্চ করুন"}
+                  </Button>
                 </div>
-                <Button
-                  onClick={handleSearch}
-                  size="lg"
-                  className="h-12 px-8 text-base font-semibold"
-                  disabled={isLoading}
-                >
-                  {isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : "সার্চ করুন"}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          </div>
 
           {/* Features */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-8">
-            <Card className="border shadow-sm hover-scale">
-              <CardContent className="flex flex-col items-center gap-2 p-6">
-                <Package className="h-8 w-8 text-primary" />
-                <span className="font-medium text-foreground">পার্সেল হিস্টোরি</span>
-                <span className="text-sm text-muted-foreground text-center">সম্পূর্ণ ডেলিভারি রেকর্ড</span>
-              </CardContent>
-            </Card>
-            <Card className="border shadow-sm hover-scale">
-              <CardContent className="flex flex-col items-center gap-2 p-6">
-                <Shield className="h-8 w-8 text-primary" />
-                <span className="font-medium text-foreground">ফ্রড চেক</span>
-                <span className="text-sm text-muted-foreground text-center">প্রতারণার রিপোর্ট যাচাই</span>
-              </CardContent>
-            </Card>
-            <Card className="border shadow-sm hover-scale">
-              <CardContent className="flex flex-col items-center gap-2 p-6">
-                <Truck className="h-8 w-8 text-primary" />
-                <span className="font-medium text-foreground">Pathao ও Steadfast</span>
-                <span className="text-sm text-muted-foreground text-center">দুই কুরিয়ারের রিপোর্ট একসাথে</span>
-              </CardContent>
-            </Card>
+            {[
+              { icon: Package, title: "পার্সেল হিস্টোরি", desc: "সম্পূর্ণ ডেলিভারি রেকর্ড", delay: "0.25s" },
+              { icon: Shield, title: "ফ্রড চেক", desc: "প্রতারণার রিপোর্ট যাচাই", delay: "0.35s" },
+              { icon: Truck, title: "Pathao ও Steadfast", desc: "দুই কুরিয়ারের রিপোর্ট একসাথে", delay: "0.45s" },
+            ].map(({ icon: Icon, title, desc, delay }) => (
+              <Card key={title} className="glass card-hover border-white/30 animate-slide-up" style={{ animationDelay: delay }}>
+                <CardContent className="flex flex-col items-center gap-3 p-6">
+                  <div className="p-3 rounded-2xl bg-gradient-to-br from-primary/10 to-accent/10">
+                    <Icon className="h-7 w-7 text-primary" />
+                  </div>
+                  <span className="font-semibold text-foreground">{title}</span>
+                  <span className="text-sm text-muted-foreground text-center">{desc}</span>
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </div>
       </main>
 
       {/* Results Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto p-0 gap-0 rounded-2xl border-0 shadow-2xl">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto p-0 gap-0 rounded-2xl border-0 shadow-2xl glass-strong">
           {/* Dialog Header with gradient */}
-          <div className="bg-gradient-to-r from-primary to-primary/80 p-5 rounded-t-2xl">
+          <div className="bg-gradient-to-r from-primary via-accent to-primary-glow p-5 rounded-t-2xl">
             <DialogHeader>
               <DialogTitle className="text-primary-foreground text-lg">সার্চ রেজাল্ট</DialogTitle>
               <DialogDescription className="text-primary-foreground/80 flex items-center gap-1.5">
@@ -276,7 +283,7 @@ const Index = () => {
 
                 {/* BD Courier Data */}
                 {result.bdcourier?.couriers && result.bdcourier.couriers.length > 0 && (
-                  <div className="p-5 rounded-xl border bg-card shadow-sm animate-fade-in space-y-3" style={{ animationDelay: "150ms" }}>
+                  <div className="p-5 rounded-xl glass animate-fade-in space-y-3" style={{ animationDelay: "150ms" }}>
                     <div className="flex items-center gap-2">
                       <span className="text-xl">🔍</span>
                       <h4 className="font-semibold text-foreground text-base">BD Courier Check</h4>
@@ -295,16 +302,16 @@ const Index = () => {
                   </div>
                 )}
 
-                {/* Total Summary - highlighted */}
+                {/* Total Summary */}
                 <div
-                  className="p-5 rounded-xl border-2 border-primary/30 bg-gradient-to-br from-primary/5 to-primary/10 space-y-3 animate-fade-in shadow-sm"
+                  className="p-5 rounded-xl glass glow space-y-3 animate-fade-in"
                   style={{ animationDelay: "200ms" }}
                 >
                   <h4 className="font-bold text-foreground text-center text-base flex items-center justify-center gap-2">
-                    <span className="text-xl">📊</span> মোট সারসংক্ষেপ
+                    <span className="text-xl">📊</span> <span className="gradient-text">মোট সারসংক্ষেপ</span>
                   </h4>
                   <div className="grid grid-cols-3 gap-3 text-center">
-                    <div className="p-2.5 rounded-lg bg-background/80 shadow-sm">
+                    <div className="p-2.5 rounded-lg bg-white/50 shadow-sm">
                       <AnimatedNumber value={result.totalSummary.total} className="text-3xl font-bold text-foreground block" />
                       <p className="text-[11px] text-muted-foreground mt-0.5">মোট পার্সেল</p>
                     </div>
