@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
 import logo from "@/assets/logo.png";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface CourierNote {
   id: string;
@@ -319,15 +320,18 @@ const Notes = () => {
 
       {/* Header */}
       <header className="sticky top-0 z-50 glass-strong border-b border-white/20">
-        <div className="container mx-auto px-4 py-4 flex items-center gap-3">
-          <Link to="/" className="flex items-center gap-2 group">
-            <ArrowLeft className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
-            <div className="relative">
-              <img src={logo} alt="Quick-Shop" className="h-8 w-8 relative z-10" />
-              <div className="absolute inset-0 bg-primary/20 rounded-full blur-lg" />
-            </div>
-          </Link>
-          <h1 className="text-xl font-bold gradient-text">কুরিয়ার নোট</h1>
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link to="/" className="flex items-center gap-2 group">
+              <ArrowLeft className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
+              <div className="relative">
+                <img src={logo} alt="Quick-Shop" className="h-8 w-8 relative z-10" />
+                <div className="absolute inset-0 bg-primary/20 rounded-full blur-lg" />
+              </div>
+            </Link>
+            <h1 className="text-xl font-bold gradient-text">কুরিয়ার নোট</h1>
+          </div>
+          <ThemeToggle />
         </div>
       </header>
 

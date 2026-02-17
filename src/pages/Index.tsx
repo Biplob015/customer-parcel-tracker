@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import logo from "@/assets/logo.png";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const fetchCourierData = async (phoneNum: string) => {
   const { data, error } = await supabase.functions.invoke("courier-search", {
@@ -173,11 +174,14 @@ const Index = () => {
             </div>
             <h1 className="text-xl font-bold gradient-text">Quick-Shop</h1>
           </div>
-          <Link to="/notes">
-            <Button variant="outline" size="sm" className="gap-1.5 glass border-primary/20 hover:border-primary/40 transition-colors">
-              <StickyNote className="h-4 w-4" /> কুরিয়ার নোট
-            </Button>
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link to="/notes">
+              <Button variant="outline" size="sm" className="gap-1.5 glass border-primary/20 hover:border-primary/40 transition-colors">
+                <StickyNote className="h-4 w-4" /> কুরিয়ার নোট
+              </Button>
+            </Link>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
@@ -208,7 +212,7 @@ const Index = () => {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                      className="pl-10 h-12 text-lg input-glow bg-white/50 border-white/40"
+                      className="pl-10 h-12 text-lg input-glow bg-white/50 dark:bg-white/5 border-white/40 dark:border-white/10"
                       maxLength={11}
                     />
                   </div>

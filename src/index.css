@@ -2,10 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
-All colors MUST be HSL.
-*/
-
 @layer base {
   :root {
     --background: 220 20% 97%;
@@ -54,14 +50,14 @@ All colors MUST be HSL.
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    --background: 224 30% 6%;
+    --foreground: 210 40% 95%;
 
-    --card: 224 30% 10%;
-    --card-foreground: 210 40% 98%;
+    --card: 224 25% 10%;
+    --card-foreground: 210 40% 95%;
 
-    --popover: 224 30% 10%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 224 25% 10%;
+    --popover-foreground: 210 40% 95%;
 
     --primary: 217 91% 60%;
     --primary-foreground: 0 0% 100%;
@@ -71,28 +67,28 @@ All colors MUST be HSL.
     --warning: 38 92% 50%;
     --warning-foreground: 0 0% 100%;
 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 224 20% 15%;
+    --secondary-foreground: 210 40% 95%;
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 224 20% 15%;
+    --muted-foreground: 215 20% 60%;
 
     --accent: 250 80% 65%;
-    --accent-foreground: 210 40% 98%;
+    --accent-foreground: 210 40% 95%;
 
-    --destructive: 0 62.8% 30.6%;
+    --destructive: 0 62.8% 50%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
+    --border: 224 20% 18%;
+    --input: 224 20% 18%;
+    --ring: 217 91% 60%;
+    --sidebar-background: 224 25% 8%;
+    --sidebar-foreground: 240 4.8% 90%;
     --sidebar-primary: 224.3 76.3% 48%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
+    --sidebar-accent: 224 20% 14%;
+    --sidebar-accent-foreground: 240 4.8% 90%;
+    --sidebar-border: 224 20% 16%;
     --sidebar-ring: 217.2 91.2% 59.8%;
   }
 }
@@ -113,9 +109,19 @@ All colors MUST be HSL.
     box-shadow: 0 8px 32px 0 hsla(220, 20%, 50%, 0.08);
   }
 
+  .dark .glass {
+    @apply bg-white/[0.06] border-white/[0.08];
+    box-shadow: 0 8px 32px 0 hsla(220, 20%, 5%, 0.3);
+  }
+
   .glass-strong {
     @apply bg-white/85 backdrop-blur-2xl border border-white/40;
     box-shadow: 0 8px 40px 0 hsla(220, 20%, 50%, 0.12);
+  }
+
+  .dark .glass-strong {
+    @apply bg-white/[0.08] border-white/[0.1];
+    box-shadow: 0 8px 40px 0 hsla(220, 20%, 5%, 0.4);
   }
 
   .gradient-text {
@@ -134,29 +140,6 @@ All colors MUST be HSL.
     box-shadow: 0 6px 28px hsla(var(--primary), 0.45);
   }
 
-  .gradient-border {
-    position: relative;
-    border: none;
-    background: hsl(var(--card));
-    background-clip: padding-box;
-    border: 2px solid transparent;
-  }
-
-  .gradient-border::before {
-    content: '';
-    position: absolute;
-    inset: -2px;
-    border-radius: inherit;
-    background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)), hsl(330, 80%, 60%));
-    z-index: -1;
-    opacity: 0.5;
-    transition: opacity 0.3s ease;
-  }
-
-  .gradient-border:hover::before {
-    opacity: 1;
-  }
-
   .glow {
     box-shadow: 0 0 20px hsla(var(--primary), 0.3), 0 0 60px hsla(var(--primary), 0.1);
   }
@@ -168,6 +151,10 @@ All colors MUST be HSL.
   .card-hover:hover {
     transform: translateY(-4px);
     box-shadow: 0 12px 40px hsla(220, 20%, 50%, 0.15);
+  }
+
+  .dark .card-hover:hover {
+    box-shadow: 0 12px 40px hsla(220, 20%, 5%, 0.4);
   }
 
   .mesh-bg {
@@ -189,6 +176,13 @@ All colors MUST be HSL.
     animation: mesh-float 20s ease-in-out infinite;
     z-index: 0;
     pointer-events: none;
+  }
+
+  .dark .mesh-bg::before {
+    background:
+      radial-gradient(circle at 20% 20%, hsla(217, 91%, 60%, 0.08) 0%, transparent 50%),
+      radial-gradient(circle at 80% 40%, hsla(250, 80%, 65%, 0.08) 0%, transparent 50%),
+      radial-gradient(circle at 40% 80%, hsla(330, 80%, 60%, 0.05) 0%, transparent 50%);
   }
 
   @keyframes mesh-float {
