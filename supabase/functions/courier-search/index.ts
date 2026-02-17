@@ -159,6 +159,16 @@ serve(async (req) => {
       searchBdCourier(phone),
     ]);
 
+    // Fallback: Steadfast লিমিট শেষ হলে BD Courier থেকে ডাটা নাও
+    if (steadfast.total === 0 && bdcourier) {
+      const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
+      if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
+        steadfast.total = bdSteadfast.total_parcel || 0;
+        steadfast.delivered = bdSteadfast.success_parcel || 0;
+        steadfast.returned = bdSteadfast.cancel_parcel || 0;
+      }
+    }
+
     const totalSummary: CourierResult = {
       total: pathao.total + steadfast.total,
       delivered: pathao.delivered + steadfast.delivered,
