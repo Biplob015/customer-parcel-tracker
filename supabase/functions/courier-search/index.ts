@@ -109,8 +109,24 @@ async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
     clearTimeout(timeout);
     if (!res.ok) return null;
     const data = await res.json();
-    if (data?.status === "success" && data?.data?.couriers) {
-      return { couriers: data.data.couriers };
+    if (data?.status === "success" && data?.data) {
+      const d = data.data;
+      const couriers: BdCourierData["couriers"] = [];
+      // API returns individual courier objects, not an array
+      const courierKeys = ["pathao", "steadfast", "redx", "paperfly", "parceldex", "carrybee"];
+      for (const key of courierKeys) {
+        if (d[key]) {
+          couriers.push({
+            name: d[key].name || key,
+            logo: d[key].logo || "",
+            status: (d[key].total_parcel > 0) ? "active" : "inactive",
+            total_parcel: Number(d[key].total_parcel || 0),
+            success_parcel: Number(d[key].success_parcel || 0),
+            cancel_parcel: Number(d[key].cancelled_parcel || 0),
+          });
+        }
+      }
+      return couriers.length > 0 ? { couriers } : null;
     }
     return null;
   } catch {
