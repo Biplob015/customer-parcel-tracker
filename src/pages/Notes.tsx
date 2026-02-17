@@ -2,8 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { bn } from "date-fns/locale";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
@@ -24,6 +24,18 @@ interface CourierNote {
   status: string;
   resolved_at: string | null;
   created_at: string;
+  updated_at: string | null;
+  edit_count: number;
+}
+
+interface NoteEdit {
+  id: string;
+  note_id: string;
+  old_issue: string;
+  new_issue: string;
+  old_customer_phone: string;
+  new_customer_phone: string;
+  edited_at: string;
 }
 
 const Notes = () => {
@@ -32,8 +44,32 @@ const Notes = () => {
   const [issue, setIssue] = useState("");
   const [deliveryDate, setDeliveryDate] = useState<Date>(new Date());
   const [returnDate, setReturnDate] = useState<Date>(new Date());
+
+  // View/Edit states
+  const [viewNote, setViewNote] = useState<CourierNote | null>(null);
+  const [viewDialogOpen, setViewDialogOpen] = useState(false);
+  const [editNote, setEditNote] = useState<CourierNote | null>(null);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editPhone, setEditPhone] = useState("");
+  const [editIssue, setEditIssue] = useState("");
+
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  // Fetch edit history for a note
+  const { data: editHistory = [] } = useQuery({
+    queryKey: ["courier-note-edits", viewNote?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("courier_note_edits")
+        .select("*")
+        .eq("note_id", viewNote!.id)
+        .order("edited_at", { ascending: false });
+      if (error) throw error;
+      return data as NoteEdit[];
+    },
+    enabled: !!viewNote?.id && viewDialogOpen,
+  });
 
   // Fetch pending notes
   const { data: pendingNotes = [] } = useQuery({
@@ -124,6 +160,43 @@ const Notes = () => {
     },
   });
 
+  // Edit note mutation
+  const editNoteMutation = useMutation({
+    mutationFn: async () => {
+      if (!editNote) return;
+      // Save edit history
+      const { error: histError } = await supabase.from("courier_note_edits").insert({
+        note_id: editNote.id,
+        old_issue: editNote.issue,
+        new_issue: editIssue.trim(),
+        old_customer_phone: editNote.customer_phone,
+        new_customer_phone: editPhone.trim(),
+      });
+      if (histError) throw histError;
+
+      // Update the note
+      const { error } = await supabase
+        .from("courier_notes")
+        .update({
+          customer_phone: editPhone.trim(),
+          issue: editIssue.trim(),
+          updated_at: new Date().toISOString(),
+          edit_count: (editNote.edit_count || 0) + 1,
+        })
+        .eq("id", editNote.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
+      setEditDialogOpen(false);
+      setEditNote(null);
+      toast({ title: "নোট আপডেট হয়েছে ✅" });
+    },
+    onError: () => {
+      toast({ title: "সমস্যা হয়েছে", variant: "destructive" });
+    },
+  });
+
   const handleCreate = () => {
     if (!customerPhone.trim() || !issue.trim()) {
       toast({ title: "সব ফিল্ড পূরণ করুন", variant: "destructive" });
@@ -132,7 +205,27 @@ const Notes = () => {
     createNote.mutate();
   };
 
-  const DateFilter = ({ date, onSelect, label }: { date: Date; onSelect: (d: Date | undefined) => void; label: string }) => (
+  const handleEdit = () => {
+    if (!editPhone.trim() || !editIssue.trim()) {
+      toast({ title: "সব ফিল্ড পূরণ করুন", variant: "destructive" });
+      return;
+    }
+    editNoteMutation.mutate();
+  };
+
+  const openEdit = (note: CourierNote) => {
+    setEditNote(note);
+    setEditPhone(note.customer_phone);
+    setEditIssue(note.issue);
+    setEditDialogOpen(true);
+  };
+
+  const openView = (note: CourierNote) => {
+    setViewNote(note);
+    setViewDialogOpen(true);
+  };
+
+  const DateFilter = ({ date, onSelect }: { date: Date; onSelect: (d: Date | undefined) => void }) => (
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="outline" className="gap-2 text-sm">
@@ -165,8 +258,26 @@ const Notes = () => {
           </span>
         </div>
         <p className="text-sm text-muted-foreground">{note.issue}</p>
+
+        {/* Edit info badge */}
+        {note.edit_count > 0 && (
+          <p className="text-xs text-muted-foreground flex items-center gap-1">
+            <Pencil className="h-3 w-3" /> {note.edit_count}বার এডিট হয়েছে
+          </p>
+        )}
+
+        {/* View & Edit buttons */}
+        <div className="flex gap-2 pt-1">
+          <Button size="sm" variant="outline" className="gap-1 flex-1" onClick={() => openView(note)}>
+            <Eye className="h-3.5 w-3.5" /> ভিউ
+          </Button>
+          <Button size="sm" variant="outline" className="gap-1 flex-1" onClick={() => openEdit(note)}>
+            <Pencil className="h-3.5 w-3.5" /> এডিট
+          </Button>
+        </div>
+
         {showActions && (
-          <div className="flex gap-2 pt-1">
+          <div className="flex gap-2">
             <Button
               size="sm"
               className="bg-success hover:bg-success/90 text-success-foreground gap-1 flex-1"
@@ -209,7 +320,6 @@ const Notes = () => {
       </header>
 
       <main className="container mx-auto px-4 py-6 max-w-2xl space-y-6">
-        {/* Create Button */}
         <Button onClick={() => setDialogOpen(true)} className="w-full gap-2 h-12 text-base font-semibold">
           <Plus className="h-5 w-5" /> নতুন নোট তৈরি করুন
         </Button>
@@ -236,7 +346,7 @@ const Notes = () => {
           </TabsContent>
 
           <TabsContent value="delivered" className="space-y-3">
-            <DateFilter date={deliveryDate} onSelect={(d) => d && setDeliveryDate(d)} label="ডেলিভারি তারিখ" />
+            <DateFilter date={deliveryDate} onSelect={(d) => d && setDeliveryDate(d)} />
             {deliveredNotes.length === 0 ? (
               <p className="text-center text-muted-foreground py-8">এই তারিখে কোনো ডেলিভারি নেই</p>
             ) : (
@@ -245,7 +355,7 @@ const Notes = () => {
           </TabsContent>
 
           <TabsContent value="returned" className="space-y-3">
-            <DateFilter date={returnDate} onSelect={(d) => d && setReturnDate(d)} label="রিটার্ন তারিখ" />
+            <DateFilter date={returnDate} onSelect={(d) => d && setReturnDate(d)} />
             {returnedNotes.length === 0 ? (
               <p className="text-center text-muted-foreground py-8">এই তারিখে কোনো রিটার্ন নেই</p>
             ) : (
@@ -265,22 +375,11 @@ const Notes = () => {
           <div className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
-              <Input
-                type="tel"
-                placeholder="01XXXXXXXXX"
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                maxLength={11}
-              />
+              <Input type="tel" placeholder="01XXXXXXXXX" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={11} />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
-              <Textarea
-                placeholder="কি সমস্যা তা লিখুন..."
-                value={issue}
-                onChange={(e) => setIssue(e.target.value)}
-                rows={3}
-              />
+              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={issue} onChange={(e) => setIssue(e.target.value)} rows={3} />
             </div>
           </div>
           <DialogFooter>
@@ -288,6 +387,89 @@ const Notes = () => {
               {createNote.isPending ? "তৈরি হচ্ছে..." : "নোট তৈরি করুন"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Dialog */}
+      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>নোট এডিট করুন</DialogTitle>
+            <DialogDescription>তথ্য পরিবর্তন করে সেভ করুন</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
+              <Input type="tel" placeholder="01XXXXXXXXX" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} maxLength={11} />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">সমস্যা</label>
+              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={editIssue} onChange={(e) => setEditIssue(e.target.value)} rows={3} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button onClick={handleEdit} disabled={editNoteMutation.isPending} className="w-full">
+              {editNoteMutation.isPending ? "আপডেট হচ্ছে..." : "সেভ করুন"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* View Dialog */}
+      <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>নোট বিস্তারিত</DialogTitle>
+            <DialogDescription>নোটের সম্পূর্ণ তথ্য ও এডিট হিস্টোরি</DialogDescription>
+          </DialogHeader>
+          {viewNote && (
+            <div className="space-y-4">
+              {/* Current info */}
+              <div className="space-y-2 p-3 rounded-lg bg-secondary/50">
+                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <Phone className="h-4 w-4 text-primary" /> {viewNote.customer_phone}
+                </div>
+                <p className="text-sm text-foreground">{viewNote.issue}</p>
+                <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> তৈরি: {format(new Date(viewNote.created_at), "dd MMM yyyy, hh:mm a")}</span>
+                  {viewNote.updated_at && (
+                    <span className="flex items-center gap-1"><Pencil className="h-3 w-3" /> শেষ এডিট: {format(new Date(viewNote.updated_at), "dd MMM yyyy, hh:mm a")}</span>
+                  )}
+                  <span className="flex items-center gap-1"><Hash className="h-3 w-3" /> এডিট সংখ্যা: {viewNote.edit_count}</span>
+                </div>
+              </div>
+
+              {/* Edit History */}
+              {editHistory.length > 0 && (
+                <>
+                  <Separator />
+                  <div className="space-y-3">
+                    <h4 className="text-sm font-semibold text-foreground">এডিট হিস্টোরি</h4>
+                    {editHistory.map((edit, i) => (
+                      <div key={edit.id} className="p-3 rounded-lg border bg-card space-y-1.5">
+                        <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                          <Clock className="h-3 w-3" /> {format(new Date(edit.edited_at), "dd MMM yyyy, hh:mm:ss a")}
+                        </p>
+                        {edit.old_customer_phone !== edit.new_customer_phone && (
+                          <p className="text-xs text-muted-foreground">
+                            📞 <span className="line-through">{edit.old_customer_phone}</span> → <span className="font-medium text-foreground">{edit.new_customer_phone}</span>
+                          </p>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          📝 <span className="line-through">{edit.old_issue}</span>
+                        </p>
+                        <p className="text-xs font-medium text-foreground">→ {edit.new_issue}</p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {editHistory.length === 0 && viewNote.edit_count === 0 && (
+                <p className="text-center text-sm text-muted-foreground py-4">এই নোটটি এখনো এডিট করা হয়নি</p>
+              )}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>
