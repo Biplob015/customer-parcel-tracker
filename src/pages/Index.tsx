@@ -7,9 +7,17 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { useMutation } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import logo from "@/assets/logo.png";
+
+const fetchCourierData = async (phoneNum: string) => {
+  const { data, error } = await supabase.functions.invoke("courier-search", {
+    body: { phone: phoneNum },
+  });
+  if (error) throw error;
+  return data as SearchResponse;
+};
 
 interface CourierResult {
   total: number;
@@ -102,14 +110,14 @@ const Index = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const { toast } = useToast();
 
-  const mutation = useMutation({
-    mutationFn: async (phoneNum: string) => {
-      const { data, error } = await supabase.functions.invoke("courier-search", {
-        body: { phone: phoneNum },
-      });
-      if (error) throw error;
-      return data as SearchResponse;
-    },
+  const [searchPhone, setSearchPhone] = useState<string | null>(null);
+
+  const { data: result, isLoading, isError, refetch } = useQuery({
+    queryKey: ["courier-search", searchPhone],
+    queryFn: () => fetchCourierData(searchPhone!),
+    enabled: !!searchPhone && dialogOpen,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
   });
 
   const validatePhone = (num: string) => /^01[3-9]\d{8}$/.test(num);
@@ -124,11 +132,10 @@ const Index = () => {
       });
       return;
     }
+    setSearchPhone(cleaned);
     setDialogOpen(true);
-    mutation.mutate(cleaned);
   };
 
-  const result = mutation.data;
   const totalSuccessRate = result?.totalSummary.total
     ? Math.round((result.totalSummary.delivered / result.totalSummary.total) * 100)
     : 0;
@@ -176,9 +183,9 @@ const Index = () => {
                   onClick={handleSearch}
                   size="lg"
                   className="h-12 px-8 text-base font-semibold"
-                  disabled={mutation.isPending}
+                  disabled={isLoading}
                 >
-                  {mutation.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : "সার্চ করুন"}
+                  {isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : "সার্চ করুন"}
                 </Button>
               </div>
             </CardContent>
@@ -226,9 +233,9 @@ const Index = () => {
           </div>
 
           <div className="p-5 space-y-4">
-            {mutation.isPending ? (
+            {isLoading ? (
               <LoadingSkeleton />
-            ) : mutation.isError ? (
+            ) : isError ? (
               <div className="text-center py-8 animate-fade-in">
                 <XCircle className="h-12 w-12 text-destructive mx-auto mb-3" />
                 <p className="font-medium text-foreground">সমস্যা হয়েছে</p>
@@ -236,10 +243,7 @@ const Index = () => {
                 <Button
                   variant="outline"
                   className="mt-4"
-                  onClick={() => {
-                    const cleaned = phone.replace(/\s|-/g, "");
-                    mutation.mutate(cleaned);
-                  }}
+                  onClick={() => refetch()}
                 >
                   পুনরায় চেষ্টা
                 </Button>
