@@ -14,30 +14,74 @@ export type Database = {
   }
   public: {
     Tables: {
+      courier_note_edits: {
+        Row: {
+          edited_at: string
+          id: string
+          new_customer_phone: string
+          new_issue: string
+          note_id: string
+          old_customer_phone: string
+          old_issue: string
+        }
+        Insert: {
+          edited_at?: string
+          id?: string
+          new_customer_phone: string
+          new_issue: string
+          note_id: string
+          old_customer_phone: string
+          old_issue: string
+        }
+        Update: {
+          edited_at?: string
+          id?: string
+          new_customer_phone?: string
+          new_issue?: string
+          note_id?: string
+          old_customer_phone?: string
+          old_issue?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "courier_note_edits_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "courier_notes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       courier_notes: {
         Row: {
           created_at: string
           customer_phone: string
+          edit_count: number
           id: string
           issue: string
           resolved_at: string | null
           status: string
+          updated_at: string | null
         }
         Insert: {
           created_at?: string
           customer_phone: string
+          edit_count?: number
           id?: string
           issue: string
           resolved_at?: string | null
           status?: string
+          updated_at?: string | null
         }
         Update: {
           created_at?: string
           customer_phone?: string
+          edit_count?: number
           id?: string
           issue?: string
           resolved_at?: string | null
           status?: string
+          updated_at?: string | null
         }
         Relationships: []
       }
