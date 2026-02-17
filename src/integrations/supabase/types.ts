@@ -14,7 +14,33 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      courier_notes: {
+        Row: {
+          created_at: string
+          customer_phone: string
+          id: string
+          issue: string
+          resolved_at: string | null
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          customer_phone: string
+          id?: string
+          issue: string
+          resolved_at?: string | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          customer_phone?: string
+          id?: string
+          issue?: string
+          resolved_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
