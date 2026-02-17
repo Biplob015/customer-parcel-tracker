@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone } from "lucide-react";
+import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone, StickyNote } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -158,9 +159,16 @@ const Index = () => {
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="border-b bg-gradient-to-r from-primary/10 to-primary/5">
-        <div className="container mx-auto px-4 py-4 flex items-center gap-3">
-          <img src={logo} alt="Quick-Shop" className="h-8 w-8" />
-          <h1 className="text-xl font-bold text-foreground">Quick-Shop</h1>
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <img src={logo} alt="Quick-Shop" className="h-8 w-8" />
+            <h1 className="text-xl font-bold text-foreground">Quick-Shop</h1>
+          </div>
+          <Link to="/notes">
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <StickyNote className="h-4 w-4" /> কুরিয়ার নোট
+            </Button>
+          </Link>
         </div>
       </header>
 
