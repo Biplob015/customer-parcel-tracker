@@ -17,9 +17,19 @@ interface CourierResult {
   returned: number;
 }
 
+interface BdCourierItem {
+  name: string;
+  logo: string;
+  status: string;
+  total_parcel?: number;
+  success_parcel?: number;
+  cancel_parcel?: number;
+}
+
 interface SearchResponse {
   pathao: CourierResult;
   steadfast: CourierResult;
+  bdcourier: { couriers: BdCourierItem[] } | null;
   totalSummary: CourierResult;
 }
 
@@ -238,6 +248,27 @@ const Index = () => {
               <div className="space-y-4">
                 <CourierSection title="Pathao" data={result.pathao} emoji="🚀" delay="0ms" />
                 <CourierSection title="Steadfast" data={result.steadfast} emoji="📦" delay="100ms" />
+
+                {/* BD Courier Data */}
+                {result.bdcourier?.couriers && result.bdcourier.couriers.length > 0 && (
+                  <div className="p-5 rounded-xl border bg-card shadow-sm animate-fade-in space-y-3" style={{ animationDelay: "150ms" }}>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xl">🔍</span>
+                      <h4 className="font-semibold text-foreground text-base">BD Courier Check</h4>
+                    </div>
+                    <div className="space-y-2">
+                      {result.bdcourier.couriers.map((c, i) => (
+                        <div key={i} className="flex items-center gap-3 p-2 rounded-lg bg-secondary/50">
+                          {c.logo && <img src={c.logo} alt={c.name} className="h-6 w-6 rounded" />}
+                          <span className="font-medium text-foreground text-sm">{c.name}</span>
+                          <span className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full ${c.status === 'active' ? 'bg-success/20 text-success' : 'bg-muted text-muted-foreground'}`}>
+                            {c.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Total Summary - highlighted */}
                 <div
