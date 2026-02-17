@@ -23,12 +23,17 @@ interface SearchResponse {
   totalSummary: CourierResult;
 }
 
+// In-memory cache (5 min TTL)
+const cache = new Map<string, { data: SearchResponse; ts: number }>();
+const CACHE_TTL = 5 * 60 * 1000;
+const TIMEOUT = 3000;
+
 async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   const apiKey = Deno.env.get("HOORIN_API_KEY");
   if (!apiKey) return { total: 0, delivered: 0, returned: 0 };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT);
 
   try {
     const res = await fetch(
@@ -56,7 +61,7 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
   if (!apiKey || !secretKey) return { total: 0, delivered: 0, returned: 0 };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT);
 
   try {
     const res = await fetch(
@@ -84,7 +89,7 @@ async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
   if (!apiKey) return null;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT);
 
   try {
     const res = await fetch("https://api.bdcourier.com/courier-check", {
@@ -119,6 +124,14 @@ serve(async (req) => {
       });
     }
 
+    // Check cache
+    const cached = cache.get(phone);
+    if (cached && Date.now() - cached.ts < CACHE_TTL) {
+      return new Response(JSON.stringify(cached.data), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" }
+      });
+    }
+
     const [pathao, steadfast, bdcourier] = await Promise.all([
       searchPathaoViaHoorin(phone),
       searchSteadfast(phone),
@@ -132,6 +145,17 @@ serve(async (req) => {
     };
 
     const result: SearchResponse = { pathao, steadfast, bdcourier, totalSummary };
+
+    // Store in cache
+    cache.set(phone, { data: result, ts: Date.now() });
+    // Evict old entries if cache grows too large
+    if (cache.size > 500) {
+      const now = Date.now();
+      for (const [k, v] of cache) {
+        if (now - v.ts > CACHE_TTL) cache.delete(k);
+      }
+    }
+
     return new Response(JSON.stringify(result), {
       headers: { ...corsHeaders, "Content-Type": "application/json" }
     });
