@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,6 +52,7 @@ const Notes = () => {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editPhone, setEditPhone] = useState("");
   const [editIssue, setEditIssue] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -124,6 +125,15 @@ const Notes = () => {
       return data as CourierNote[];
     },
   });
+
+  // Filter by search query
+  const filterByPhone = (notes: CourierNote[]) => {
+    if (!searchQuery.trim()) return notes;
+    return notes.filter((n) => n.customer_phone.includes(searchQuery.trim()));
+  };
+  const filteredPending = filterByPhone(pendingNotes);
+  const filteredDelivered = filterByPhone(deliveredNotes);
+  const filteredReturned = filterByPhone(returnedNotes);
 
   // Create note mutation
   const createNote = useMutation({
@@ -319,15 +329,29 @@ const Notes = () => {
         </div>
       </header>
 
-      <main className="container mx-auto px-4 py-6 max-w-2xl space-y-6">
-        <Button onClick={() => setDialogOpen(true)} className="w-full gap-2 h-12 text-base font-semibold">
-          <Plus className="h-5 w-5" /> নতুন নোট তৈরি করুন
-        </Button>
+      <main className="container mx-auto px-4 py-6 max-w-2xl space-y-4">
+        {/* Search + Create */}
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              type="tel"
+              placeholder="নম্বর দিয়ে সার্চ করুন..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9"
+              maxLength={11}
+            />
+          </div>
+          <Button onClick={() => setDialogOpen(true)} className="gap-1.5 shrink-0">
+            <Plus className="h-4 w-4" /> নতুন নোট
+          </Button>
+        </div>
 
         <Tabs defaultValue="pending" className="space-y-4">
           <TabsList className="grid grid-cols-3 w-full">
             <TabsTrigger value="pending" className="gap-1">
-              <AlertCircle className="h-3.5 w-3.5" /> পেন্ডিং ({pendingNotes.length})
+              <AlertCircle className="h-3.5 w-3.5" /> পেন্ডিং ({filteredPending.length})
             </TabsTrigger>
             <TabsTrigger value="delivered" className="gap-1">
               <CheckCircle2 className="h-3.5 w-3.5" /> ডেলিভারি
@@ -338,28 +362,28 @@ const Notes = () => {
           </TabsList>
 
           <TabsContent value="pending" className="space-y-3">
-            {pendingNotes.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">কোনো পেন্ডিং নোট নেই</p>
+            {filteredPending.length === 0 ? (
+              <p className="text-center text-muted-foreground py-8">{searchQuery ? "কোনো মিল পাওয়া যায়নি" : "কোনো পেন্ডিং নোট নেই"}</p>
             ) : (
-              pendingNotes.map((note) => <NoteCard key={note.id} note={note} showActions />)
+              filteredPending.map((note) => <NoteCard key={note.id} note={note} showActions />)
             )}
           </TabsContent>
 
           <TabsContent value="delivered" className="space-y-3">
             <DateFilter date={deliveryDate} onSelect={(d) => d && setDeliveryDate(d)} />
-            {deliveredNotes.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">এই তারিখে কোনো ডেলিভারি নেই</p>
+            {filteredDelivered.length === 0 ? (
+              <p className="text-center text-muted-foreground py-8">{searchQuery ? "কোনো মিল পাওয়া যায়নি" : "এই তারিখে কোনো ডেলিভারি নেই"}</p>
             ) : (
-              deliveredNotes.map((note) => <NoteCard key={note.id} note={note} />)
+              filteredDelivered.map((note) => <NoteCard key={note.id} note={note} />)
             )}
           </TabsContent>
 
           <TabsContent value="returned" className="space-y-3">
             <DateFilter date={returnDate} onSelect={(d) => d && setReturnDate(d)} />
-            {returnedNotes.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">এই তারিখে কোনো রিটার্ন নেই</p>
+            {filteredReturned.length === 0 ? (
+              <p className="text-center text-muted-foreground py-8">{searchQuery ? "কোনো মিল পাওয়া যায়নি" : "এই তারিখে কোনো রিটার্ন নেই"}</p>
             ) : (
-              returnedNotes.map((note) => <NoteCard key={note.id} note={note} />)
+              filteredReturned.map((note) => <NoteCard key={note.id} note={note} />)
             )}
           </TabsContent>
         </Tabs>
