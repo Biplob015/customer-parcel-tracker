@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -111,6 +111,19 @@ const Index = () => {
   const { toast } = useToast();
 
   const [searchPhone, setSearchPhone] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  // Prefetch: 11 ডিজিট ভ্যালিড নম্বর হলেই ব্যাকগ্রাউন্ডে API কল শুরু
+  useEffect(() => {
+    const cleaned = phone.replace(/\s|-/g, "");
+    if (/^01[3-9]\d{8}$/.test(cleaned)) {
+      queryClient.prefetchQuery({
+        queryKey: ["courier-search", cleaned],
+        queryFn: () => fetchCourierData(cleaned),
+        staleTime: 5 * 60 * 1000,
+      });
+    }
+  }, [phone, queryClient]);
 
   const { data: result, isLoading, isError, refetch } = useQuery({
     queryKey: ["courier-search", searchPhone],
