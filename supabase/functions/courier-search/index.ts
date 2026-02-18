@@ -56,14 +56,9 @@ async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   }
 }
 
-async function searchSteadfast(phone: string): Promise<CourierResult> {
-  const apiKey = Deno.env.get("STEADFAST_API_KEY");
-  const secretKey = Deno.env.get("STEADFAST_SECRET_KEY");
-  if (!apiKey || !secretKey) return { total: 0, delivered: 0, returned: 0 };
-
+async function trySteadfastKey(phone: string, apiKey: string, secretKey: string): Promise<CourierResult | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT);
-
   try {
     const res = await fetch(
       `https://portal.packzy.com/api/v1/fraud_check/${encodeURIComponent(phone)}`,
@@ -73,7 +68,7 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
       }
     );
     clearTimeout(timeout);
-    if (!res.ok) return { total: 0, delivered: 0, returned: 0 };
+    if (!res.ok) return null;
     const data = await res.json();
     const totalDelivered = Number(data?.total_delivered || data?.delivery_count || 0);
     const totalCancelled = Number(data?.total_cancelled || data?.total_return || 0);
@@ -81,8 +76,27 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
     return { total: totalParcels, delivered: totalDelivered, returned: totalCancelled };
   } catch {
     clearTimeout(timeout);
-    return { total: 0, delivered: 0, returned: 0 };
+    return null;
   }
+}
+
+async function searchSteadfast(phone: string): Promise<CourierResult> {
+  const keys = [
+    { api: Deno.env.get("STEADFAST_API_KEY"), secret: Deno.env.get("STEADFAST_SECRET_KEY") },
+    { api: Deno.env.get("STEADFAST_API_KEY_2"), secret: Deno.env.get("STEADFAST_SECRET_KEY_2") },
+    { api: Deno.env.get("STEADFAST_API_KEY_3"), secret: Deno.env.get("STEADFAST_SECRET_KEY_3") },
+  ].filter(k => k.api && k.secret);
+
+  for (const { api, secret } of keys) {
+    const result = await trySteadfastKey(phone, api!, secret!);
+    if (result && result.total > 0) return result;
+  }
+  // If all returned 0 or null, try first key result
+  if (keys.length > 0) {
+    const result = await trySteadfastKey(phone, keys[0].api!, keys[0].secret!);
+    if (result) return result;
+  }
+  return { total: 0, delivered: 0, returned: 0 };
 }
 
 async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
