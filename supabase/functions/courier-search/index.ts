@@ -99,13 +99,9 @@ async function searchSteadfast(phone: string): Promise<CourierResult> {
   return { total: 0, delivered: 0, returned: 0 };
 }
 
-async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
-  const apiKey = Deno.env.get("BDCOURIER_API_KEY");
-  if (!apiKey) return null;
-
+async function tryBdCourierKey(phone: string, apiKey: string): Promise<BdCourierData | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT);
-
   try {
     const res = await fetch("https://api.bdcourier.com/courier-check", {
       method: "POST",
@@ -122,7 +118,6 @@ async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
     if (data?.status === "success" && data?.data) {
       const d = data.data;
       const couriers: BdCourierData["couriers"] = [];
-      // API returns individual courier objects, not an array
       const courierKeys = ["pathao", "steadfast", "redx", "paperfly", "parceldex", "carrybee"];
       for (const key of courierKeys) {
         if (d[key]) {
@@ -143,6 +138,19 @@ async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
     clearTimeout(timeout);
     return null;
   }
+}
+
+async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
+  const keys = [
+    Deno.env.get("BDCOURIER_API_KEY"),
+    Deno.env.get("BDCOURIER_API_KEY_2"),
+  ].filter(Boolean) as string[];
+
+  for (const key of keys) {
+    const result = await tryBdCourierKey(phone, key);
+    if (result) return result;
+  }
+  return null;
 }
 
 serve(async (req) => {
