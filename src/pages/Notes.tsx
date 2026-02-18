@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { format } from "date-fns";
 import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -608,30 +609,39 @@ const Notes = () => {
                 </SelectContent>
               </Select>
             </div>
-            {/* Return reason summary */}
-            {returnedNotes.length > 0 && (
-              <div className="grid grid-cols-2 gap-2">
-                {RETURN_REASONS.map((reason) => {
-                  const count = returnedNotes.filter((n) => n.return_reason === reason).length;
-                  if (count === 0) return null;
-                  return (
-                    <div
-                      key={reason}
-                      className={cn(
-                        "flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-all",
-                        returnReasonFilter === reason
-                          ? "bg-destructive/20 border border-destructive/40 text-destructive"
-                          : "glass border-white/30 text-muted-foreground hover:border-destructive/30"
-                      )}
-                      onClick={() => setReturnReasonFilter(returnReasonFilter === reason ? "all" : reason)}
-                    >
-                      <span>{reason}</span>
-                      <span className="bg-destructive/20 text-destructive px-2 py-0.5 rounded-full font-bold">{count}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            {/* Return reason chart & summary */}
+            {returnedNotes.length > 0 && (() => {
+              const chartData = RETURN_REASONS.map((reason) => ({
+                name: reason,
+                count: returnedNotes.filter((n) => n.return_reason === reason).length,
+              })).filter((d) => d.count > 0);
+              const COLORS = ["hsl(var(--destructive))", "hsl(var(--primary))", "hsl(var(--accent))", "hsl(var(--warning, 38 92% 50%))", "hsl(var(--muted-foreground))"];
+              return (
+                <div className="space-y-3">
+                  <Card className="glass border-white/30 overflow-hidden">
+                    <CardContent className="p-4">
+                      <h4 className="text-sm font-semibold text-foreground mb-3">রিটার্ন কারণ বিশ্লেষণ</h4>
+                      <ResponsiveContainer width="100%" height={180}>
+                        <BarChart data={chartData} layout="vertical" margin={{ left: 0, right: 16, top: 0, bottom: 0 }}>
+                          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                          <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 11 }} />
+                          <Tooltip
+                            contentStyle={{ borderRadius: 12, border: "none", boxShadow: "0 4px 20px rgba(0,0,0,0.15)" }}
+                            formatter={(value: number) => [`${value}টি`, "রিটার্ন"]}
+                          />
+                          <Bar dataKey="count" radius={[0, 8, 8, 0]} cursor="pointer" onClick={(data) => setReturnReasonFilter(returnReasonFilter === data.name ? "all" : data.name)}>
+                            {chartData.map((_, index) => (
+                              <Cell key={index} fill={COLORS[index % COLORS.length]} opacity={returnReasonFilter === "all" || returnReasonFilter === chartData[index].name ? 1 : 0.3} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                      <p className="text-xs text-muted-foreground text-center mt-2">মোট রিটার্ন: {returnedNotes.length}টি</p>
+                    </CardContent>
+                  </Card>
+                </div>
+              );
+            })()}
             {filteredReturned.length === 0 ? (
               <p className="text-center text-muted-foreground py-8">{searchQuery || returnReasonFilter !== "all" ? "কোনো মিল পাওয়া যায়নি" : "এই তারিখে কোনো রিটার্ন নেই"}</p>
             ) : (
