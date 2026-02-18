@@ -36,6 +36,7 @@ interface CourierNote {
   attempt_count: number;
   return_reason: string | null;
   return_note: string | null;
+  created_by: string | null;
 }
 
 const RETURN_REASONS = [
@@ -819,6 +820,9 @@ const Notes = () => {
                 </div>
                 <p className="text-sm text-foreground">{viewNote.issue}</p>
                 <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                  {viewNote.created_by && (
+                    <span className="flex items-center gap-1"><User className="h-3 w-3" /> তৈরি করেছেন: <span className="font-medium text-primary">{allProfiles[viewNote.created_by] || "অজানা"}</span></span>
+                  )}
                   <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> তৈরি: {format(new Date(viewNote.created_at), "dd MMM yyyy, hh:mm a")}</span>
                   {viewNote.updated_at && (
                     <span className="flex items-center gap-1"><Pencil className="h-3 w-3" /> শেষ এডিট: {format(new Date(viewNote.updated_at), "dd MMM yyyy, hh:mm a")}</span>
