@@ -26,12 +26,12 @@ interface SearchResponse {
 // In-memory cache (5 min TTL)
 const cache = new Map<string, { data: SearchResponse; ts: number }>();
 const CACHE_TTL = 5 * 60 * 1000;
-const TIMEOUT = 2000;
-const HOORIN_TIMEOUT = 4000;
+const TIMEOUT = 1500; // Reduced from 2000
+const HOORIN_TIMEOUT = 3000; // Reduced from 4000
 
-// Fraud check counter - tracks BD Courier API usage for rotation
+// Fraud check counter
 let fraudCheckCounter = 0;
-const BD_COURIER_KEY_LIMIT = 100; // Each BD Courier key handles 100 searches
+const BD_COURIER_KEY_LIMIT = 100;
 
 async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   const apiKey = Deno.env.get("HOORIN_API_KEY");
@@ -84,21 +84,28 @@ async function trySteadfastKey(phone: string, apiKey: string, secretKey: string)
   }
 }
 
-async function searchSteadfast(phone: string): Promise<CourierResult> {
+// Run ALL Steadfast keys in parallel, return first with data
+async function searchSteadfastParallel(phone: string): Promise<CourierResult> {
   const keys = [
     { api: Deno.env.get("STEADFAST_API_KEY"), secret: Deno.env.get("STEADFAST_SECRET_KEY") },
     { api: Deno.env.get("STEADFAST_API_KEY_2"), secret: Deno.env.get("STEADFAST_SECRET_KEY_2") },
     { api: Deno.env.get("STEADFAST_API_KEY_3"), secret: Deno.env.get("STEADFAST_SECRET_KEY_3") },
   ].filter(k => k.api && k.secret);
 
-  for (const { api, secret } of keys) {
-    const result = await trySteadfastKey(phone, api!, secret!);
-    if (result && result.total > 0) return result;
+  if (keys.length === 0) return { total: 0, delivered: 0, returned: 0 };
+
+  // Fire all keys in parallel
+  const results = await Promise.all(
+    keys.map(({ api, secret }) => trySteadfastKey(phone, api!, secret!))
+  );
+
+  // Return first result with data > 0
+  for (const r of results) {
+    if (r && r.total > 0) return r;
   }
-  // If all returned 0 or null, try first key result
-  if (keys.length > 0) {
-    const result = await trySteadfastKey(phone, keys[0].api!, keys[0].secret!);
-    if (result) return result;
+  // Return any non-null result
+  for (const r of results) {
+    if (r) return r;
   }
   return { total: 0, delivered: 0, returned: 0 };
 }
@@ -144,19 +151,6 @@ async function tryBdCourierKey(phone: string, apiKey: string): Promise<BdCourier
   }
 }
 
-async function searchBdCourier(phone: string): Promise<BdCourierData | null> {
-  const keys = [
-    Deno.env.get("BDCOURIER_API_KEY"),
-    Deno.env.get("BDCOURIER_API_KEY_2"),
-  ].filter(Boolean) as string[];
-
-  for (const key of keys) {
-    const result = await tryBdCourierKey(phone, key);
-    if (result) return result;
-  }
-  return null;
-}
-
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
@@ -175,79 +169,26 @@ serve(async (req) => {
       });
     }
 
-    // Determine fraud check source based on counter
-    // First 100: BD Courier Key 1, Next 100: BD Courier Key 2, After 200: Steadfast
     const currentCount = fraudCheckCounter;
     fraudCheckCounter++;
 
-    let steadfast: CourierResult = { total: 0, delivered: 0, returned: 0 };
-    let bdcourier: BdCourierData | null = null;
-    let pathao: CourierResult = { total: 0, delivered: 0, returned: 0 };
-
-    // Always fetch Pathao via Hoorin
-    const pathaoPromise = searchPathaoViaHoorin(phone);
-
+    // Determine which BD Courier key to use (if any)
+    let bdCourierKey: string | null = null;
     if (currentCount < BD_COURIER_KEY_LIMIT) {
-      // First 100 searches: use BD Courier API Key 1
-      const bdKey1 = Deno.env.get("BDCOURIER_API_KEY");
-      const [pathaoResult, bdResult] = await Promise.all([
-        pathaoPromise,
-        bdKey1 ? tryBdCourierKey(phone, bdKey1) : Promise.resolve(null),
-      ]);
-      pathao = pathaoResult;
-      bdcourier = bdResult;
-
-      // Extract Steadfast data from BD Courier response, fallback to Steadfast API if BD Courier failed
-      if (bdcourier) {
-        const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
-        if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
-          steadfast = {
-            total: bdSteadfast.total_parcel || 0,
-            delivered: bdSteadfast.success_parcel || 0,
-            returned: bdSteadfast.cancel_parcel || 0,
-          };
-        }
-      }
-      // Fallback: BD Courier failed or no Steadfast data → use Steadfast API directly
-      if (steadfast.total === 0) {
-        steadfast = await searchSteadfast(phone);
-      }
+      bdCourierKey = Deno.env.get("BDCOURIER_API_KEY") || null;
     } else if (currentCount < BD_COURIER_KEY_LIMIT * 2) {
-      // Next 100 searches (100-199): use BD Courier API Key 2
-      const bdKey2 = Deno.env.get("BDCOURIER_API_KEY_2");
-      const [pathaoResult, bdResult] = await Promise.all([
-        pathaoPromise,
-        bdKey2 ? tryBdCourierKey(phone, bdKey2) : Promise.resolve(null),
-      ]);
-      pathao = pathaoResult;
-      bdcourier = bdResult;
-
-      // Extract Steadfast data from BD Courier response, fallback to Steadfast API if BD Courier failed
-      if (bdcourier) {
-        const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
-        if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
-          steadfast = {
-            total: bdSteadfast.total_parcel || 0,
-            delivered: bdSteadfast.success_parcel || 0,
-            returned: bdSteadfast.cancel_parcel || 0,
-          };
-        }
-      }
-      // Fallback: BD Courier failed or no Steadfast data → use Steadfast API directly
-      if (steadfast.total === 0) {
-        steadfast = await searchSteadfast(phone);
-      }
-    } else {
-      // After 200 searches: use Steadfast API directly
-      const [pathaoResult, steadfastResult] = await Promise.all([
-        pathaoPromise,
-        searchSteadfast(phone),
-      ]);
-      pathao = pathaoResult;
-      steadfast = steadfastResult;
+      bdCourierKey = Deno.env.get("BDCOURIER_API_KEY_2") || null;
     }
 
-    // Fallback: if Steadfast still 0 and bdcourier has data
+    // 🚀 RUN ALL APIs IN PARALLEL - no waiting
+    const [pathao, steadfastDirect, bdcourier] = await Promise.all([
+      searchPathaoViaHoorin(phone),
+      searchSteadfastParallel(phone),
+      bdCourierKey ? tryBdCourierKey(phone, bdCourierKey) : Promise.resolve(null),
+    ]);
+
+    // Use BD Courier Steadfast data if direct API returned 0
+    let steadfast = steadfastDirect;
     if (steadfast.total === 0 && bdcourier) {
       const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
       if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
@@ -259,7 +200,7 @@ serve(async (req) => {
       }
     }
 
-    // Fallback: Pathao (Hoorin) ফেইল হলে BD Courier থেকে ডাটা নাও
+    // Fallback: Pathao from BD Courier if Hoorin failed
     if (pathao.total === 0 && bdcourier) {
       const bdPathao = bdcourier.couriers.find(c => c.name.toLowerCase().includes("pathao"));
       if (bdPathao && (bdPathao.total_parcel || 0) > 0) {
@@ -279,7 +220,6 @@ serve(async (req) => {
 
     // Store in cache
     cache.set(phone, { data: result, ts: Date.now() });
-    // Evict old entries if cache grows too large
     if (cache.size > 500) {
       const now = Date.now();
       for (const [k, v] of cache) {
