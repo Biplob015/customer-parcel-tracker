@@ -92,6 +92,7 @@ export type Database = {
       }
       courier_notes: {
         Row: {
+          attempt_count: number
           courier_provider: string
           created_at: string
           created_by: string | null
@@ -104,6 +105,7 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
+          attempt_count?: number
           courier_provider?: string
           created_at?: string
           created_by?: string | null
@@ -116,6 +118,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          attempt_count?: number
           courier_provider?: string
           created_at?: string
           created_by?: string | null

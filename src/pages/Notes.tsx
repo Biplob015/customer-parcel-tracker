@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,6 +31,7 @@ interface CourierNote {
   created_at: string;
   updated_at: string | null;
   edit_count: number;
+  attempt_count: number;
 }
 
 interface NoteEdit {
@@ -66,6 +67,7 @@ const Notes = () => {
   const [courierProvider, setCourierProvider] = useState<"steadfast" | "pathao">("steadfast");
   const [newNoteProvider, setNewNoteProvider] = useState<"steadfast" | "pathao">("steadfast");
   const [editProvider, setEditProvider] = useState<"steadfast" | "pathao">("steadfast");
+  const [attemptCount, setAttemptCount] = useState(1);
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -186,6 +188,7 @@ const Notes = () => {
         issue: issue.trim(),
         courier_provider: newNoteProvider,
         created_by: user?.id,
+        attempt_count: attemptCount,
       }).select("id").single();
       if (error) throw error;
       await logActivity("create", data.id, `নোট তৈরি: ${customerPhone.trim()}`);
@@ -196,6 +199,7 @@ const Notes = () => {
       setDialogOpen(false);
       setCustomerPhone("");
       setIssue("");
+      setAttemptCount(1);
       toast({ title: "নোট তৈরি হয়েছে ✅" });
     },
     onError: () => {
@@ -336,8 +340,22 @@ const Notes = () => {
   };
 
   const NoteCard = ({ note, showActions }: { note: CourierNote; showActions?: boolean }) => (
-    <Card className={cn("glass card-hover border-white/30", statusBorderClass(note.status))}>
-      <CardContent className="p-4 space-y-2">
+    <Card className={cn("glass card-hover border-white/30 relative overflow-hidden", statusBorderClass(note.status))}>
+      {/* Attempt Badge */}
+      <div className="absolute top-0 right-0 z-10">
+        <div className={cn(
+          "flex items-center gap-1 px-2.5 py-1 rounded-bl-xl text-xs font-bold shadow-md",
+          note.attempt_count >= 3
+            ? "bg-destructive text-destructive-foreground"
+            : note.attempt_count === 2
+              ? "bg-warning text-warning-foreground"
+              : "bg-primary/20 text-primary"
+        )}>
+          <Target className="h-3 w-3" />
+          {note.attempt_count}{note.attempt_count > 1 ? "ম" : "ম"} অ্যাটেম্পট
+        </div>
+      </div>
+      <CardContent className="p-4 pt-8 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-medium text-foreground">
             <Phone className="h-3.5 w-3.5 text-primary" />
@@ -594,6 +612,30 @@ const Notes = () => {
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
               <Textarea placeholder="কি সমস্যা তা লিখুন..." value={issue} onChange={(e) => setIssue(e.target.value)} rows={3} className="input-glow bg-white/50 border-white/40" />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">রাইডার অ্যাটেম্পট</label>
+              <div className="flex gap-2">
+                {[1, 2, 3, 4, 5].map((num) => (
+                  <Button
+                    key={num}
+                    type="button"
+                    size="sm"
+                    variant={attemptCount === num ? "default" : "outline"}
+                    className={cn(
+                      "flex-1 rounded-xl transition-all font-bold",
+                      attemptCount === num
+                        ? num >= 3
+                          ? "bg-destructive text-destructive-foreground shadow-md"
+                          : "bg-gradient-to-r from-primary to-accent text-white shadow-md"
+                        : "glass border-white/30"
+                    )}
+                    onClick={() => setAttemptCount(num)}
+                  >
+                    {num}
+                  </Button>
+                ))}
+              </div>
             </div>
           </div>
           <DialogFooter>
