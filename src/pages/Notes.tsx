@@ -12,6 +12,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Link, useNavigate } from "react-router-dom";
@@ -32,7 +33,16 @@ interface CourierNote {
   updated_at: string | null;
   edit_count: number;
   attempt_count: number;
+  return_reason: string | null;
 }
+
+const RETURN_REASONS = [
+  "কল ধরে না",
+  "পছন্দ হয় নাই",
+  "প্রোডাক্টে সমস্যা",
+  "ঠিকানায় পাওয়া যায়নি",
+  "মূল্য বেশি মনে হয়েছে",
+] as const;
 
 interface NoteEdit {
   id: string;
@@ -68,6 +78,10 @@ const Notes = () => {
   const [newNoteProvider, setNewNoteProvider] = useState<"steadfast" | "pathao">("steadfast");
   const [editProvider, setEditProvider] = useState<"steadfast" | "pathao">("steadfast");
   const [attemptCount, setAttemptCount] = useState(1);
+  const [returnReasonDialogOpen, setReturnReasonDialogOpen] = useState(false);
+  const [selectedReturnReason, setSelectedReturnReason] = useState("");
+  const [returningNoteId, setReturningNoteId] = useState<string | null>(null);
+  const [returnReasonFilter, setReturnReasonFilter] = useState<string>("all");
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -179,7 +193,9 @@ const Notes = () => {
   };
   const filteredPending = filterByPhone(pendingNotes);
   const filteredDelivered = filterByPhone(deliveredNotes);
-  const filteredReturned = filterByPhone(returnedNotes);
+  const filteredReturned = filterByPhone(returnedNotes).filter(
+    (n) => returnReasonFilter === "all" || n.return_reason === returnReasonFilter
+  );
 
   const createNote = useMutation({
     mutationFn: async () => {
@@ -208,19 +224,38 @@ const Notes = () => {
   });
 
   const updateStatus = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) => {
+    mutationFn: async ({ id, status, return_reason }: { id: string; status: string; return_reason?: string }) => {
+      const updateData: any = { status, resolved_at: new Date().toISOString() };
+      if (return_reason) updateData.return_reason = return_reason;
       const { error } = await supabase
         .from("courier_notes")
-        .update({ status, resolved_at: new Date().toISOString() })
+        .update(updateData)
         .eq("id", id);
       if (error) throw error;
-      await logActivity("status_change", id, `স্ট্যাটাস: ${status}`);
+      const details = return_reason ? `স্ট্যাটাস: ${status} (${return_reason})` : `স্ট্যাটাস: ${status}`;
+      await logActivity("status_change", id, details);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
       queryClient.invalidateQueries({ queryKey: ["activity-log"] });
     },
   });
+
+  const handleReturn = (noteId: string) => {
+    setReturningNoteId(noteId);
+    setSelectedReturnReason("");
+    setReturnReasonDialogOpen(true);
+  };
+
+  const confirmReturn = () => {
+    if (!returningNoteId || !selectedReturnReason) {
+      toast({ title: "রিটার্নের কারণ সিলেক্ট করুন", variant: "destructive" });
+      return;
+    }
+    updateStatus.mutate({ id: returningNoteId, status: "returned", return_reason: selectedReturnReason });
+    setReturnReasonDialogOpen(false);
+    setReturningNoteId(null);
+  };
 
   const editNoteMutation = useMutation({
     mutationFn: async () => {
@@ -406,13 +441,22 @@ const Notes = () => {
             <Button
               size="sm"
               className="gap-1 flex-1 bg-gradient-to-r from-destructive to-destructive/80 text-destructive-foreground hover:from-destructive/90 hover:to-destructive/70 shadow-md"
-              onClick={() => updateStatus.mutate({ id: note.id, status: "returned" })}
+              onClick={() => handleReturn(note.id)}
               disabled={updateStatus.isPending}
             >
               <RotateCcw className="h-3.5 w-3.5" /> রিটার্ন
             </Button>
           </div>
         )}
+
+        {/* Show return reason badge on returned notes */}
+        {note.status === "returned" && note.return_reason && (
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-destructive/10 border border-destructive/20">
+            <RotateCcw className="h-3 w-3 text-destructive" />
+            <span className="text-xs font-medium text-destructive">{note.return_reason}</span>
+          </div>
+        )}
+
         {note.resolved_at && (
           <p className="text-xs text-muted-foreground">
             {note.status === "delivered" ? "✅" : "🔄"} {format(new Date(note.resolved_at), "dd MMM yyyy, hh:mm a")}
@@ -550,9 +594,46 @@ const Notes = () => {
           </TabsContent>
 
           <TabsContent value="returned" className="space-y-3">
-            <DateFilter date={returnDate} onSelect={(d) => d && setReturnDate(d)} />
+            <div className="flex flex-wrap gap-2 items-center">
+              <DateFilter date={returnDate} onSelect={(d) => d && setReturnDate(d)} />
+              <Select value={returnReasonFilter} onValueChange={setReturnReasonFilter}>
+                <SelectTrigger className="w-[180px] glass border-white/30 text-sm h-9">
+                  <SelectValue placeholder="সব কারণ" />
+                </SelectTrigger>
+                <SelectContent className="glass-strong">
+                  <SelectItem value="all">সব কারণ</SelectItem>
+                  {RETURN_REASONS.map((reason) => (
+                    <SelectItem key={reason} value={reason}>{reason}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {/* Return reason summary */}
+            {returnedNotes.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {RETURN_REASONS.map((reason) => {
+                  const count = returnedNotes.filter((n) => n.return_reason === reason).length;
+                  if (count === 0) return null;
+                  return (
+                    <div
+                      key={reason}
+                      className={cn(
+                        "flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-all",
+                        returnReasonFilter === reason
+                          ? "bg-destructive/20 border border-destructive/40 text-destructive"
+                          : "glass border-white/30 text-muted-foreground hover:border-destructive/30"
+                      )}
+                      onClick={() => setReturnReasonFilter(returnReasonFilter === reason ? "all" : reason)}
+                    >
+                      <span>{reason}</span>
+                      <span className="bg-destructive/20 text-destructive px-2 py-0.5 rounded-full font-bold">{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {filteredReturned.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">{searchQuery ? "কোনো মিল পাওয়া যায়নি" : "এই তারিখে কোনো রিটার্ন নেই"}</p>
+              <p className="text-center text-muted-foreground py-8">{searchQuery || returnReasonFilter !== "all" ? "কোনো মিল পাওয়া যায়নি" : "এই তারিখে কোনো রিটার্ন নেই"}</p>
             ) : (
               filteredReturned.map((note) => <NoteCard key={note.id} note={note} />)
             )}
@@ -731,6 +812,43 @@ const Notes = () => {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Return Reason Dialog */}
+      <Dialog open={returnReasonDialogOpen} onOpenChange={setReturnReasonDialogOpen}>
+        <DialogContent className="max-w-sm glass-strong border-white/30 rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="gradient-text">রিটার্নের কারণ</DialogTitle>
+            <DialogDescription>রিটার্নের কারণ সিলেক্ট করুন</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {RETURN_REASONS.map((reason) => (
+              <Button
+                key={reason}
+                type="button"
+                variant={selectedReturnReason === reason ? "default" : "outline"}
+                className={cn(
+                  "w-full justify-start rounded-xl transition-all text-sm",
+                  selectedReturnReason === reason
+                    ? "bg-destructive text-destructive-foreground shadow-md"
+                    : "glass border-white/30"
+                )}
+                onClick={() => setSelectedReturnReason(reason)}
+              >
+                {selectedReturnReason === reason ? "✓ " : ""}{reason}
+              </Button>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button
+              onClick={confirmReturn}
+              disabled={!selectedReturnReason || updateStatus.isPending}
+              className="w-full bg-gradient-to-r from-destructive to-destructive/80 text-destructive-foreground rounded-xl"
+            >
+              {updateStatus.isPending ? "প্রসেসিং..." : "রিটার্ন করুন"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
