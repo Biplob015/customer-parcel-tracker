@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User, Target } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User, Target, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -35,6 +35,7 @@ interface CourierNote {
   edit_count: number;
   attempt_count: number;
   return_reason: string | null;
+  return_note: string | null;
 }
 
 const RETURN_REASONS = [
@@ -83,6 +84,7 @@ const Notes = () => {
   const [returnReasonDialogOpen, setReturnReasonDialogOpen] = useState(false);
   const [selectedReturnReason, setSelectedReturnReason] = useState("");
   const [returningNoteId, setReturningNoteId] = useState<string | null>(null);
+  const [returnNote, setReturnNote] = useState("");
   const [returnReasonFilter, setReturnReasonFilter] = useState<string>("all");
 
   const { toast } = useToast();
@@ -226,9 +228,10 @@ const Notes = () => {
   });
 
   const updateStatus = useMutation({
-    mutationFn: async ({ id, status, return_reason }: { id: string; status: string; return_reason?: string }) => {
+    mutationFn: async ({ id, status, return_reason, return_note }: { id: string; status: string; return_reason?: string; return_note?: string }) => {
       const updateData: any = { status, resolved_at: new Date().toISOString() };
       if (return_reason) updateData.return_reason = return_reason;
+      if (return_note) updateData.return_note = return_note;
       const { error } = await supabase
         .from("courier_notes")
         .update(updateData)
@@ -246,6 +249,7 @@ const Notes = () => {
   const handleReturn = (noteId: string) => {
     setReturningNoteId(noteId);
     setSelectedReturnReason("");
+    setReturnNote("");
     setReturnReasonDialogOpen(true);
   };
 
@@ -254,9 +258,10 @@ const Notes = () => {
       toast({ title: "রিটার্নের কারণ সিলেক্ট করুন", variant: "destructive" });
       return;
     }
-    updateStatus.mutate({ id: returningNoteId, status: "returned", return_reason: selectedReturnReason });
+    updateStatus.mutate({ id: returningNoteId, status: "returned", return_reason: selectedReturnReason, return_note: returnNote.trim() || undefined });
     setReturnReasonDialogOpen(false);
     setReturningNoteId(null);
+    setReturnNote("");
   };
 
   const editNoteMutation = useMutation({
@@ -455,9 +460,14 @@ const Notes = () => {
 
         {/* Show return reason badge on returned notes */}
         {note.status === "returned" && note.return_reason && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-destructive/10 border border-destructive/20">
-            <RotateCcw className="h-3 w-3 text-destructive" />
-            <span className="text-xs font-medium text-destructive">{note.return_reason}</span>
+          <div className="space-y-1 px-2.5 py-1.5 rounded-lg bg-destructive/10 border border-destructive/20">
+            <div className="flex items-center gap-1.5">
+              <RotateCcw className="h-3 w-3 text-destructive" />
+              <span className="text-xs font-medium text-destructive">{note.return_reason}</span>
+            </div>
+            {note.return_note && (
+              <p className="text-xs text-muted-foreground pl-4.5">📝 {note.return_note}</p>
+            )}
           </div>
         )}
 
@@ -503,9 +513,14 @@ const Notes = () => {
               {isAdmin && <span className="ml-1 text-primary font-medium">(অ্যাডমিন)</span>}
             </span>
             {isAdmin && (
-              <Button variant="ghost" size="icon" onClick={() => navigate("/users")} title="ইউজার ম্যানেজমেন্ট">
-                <Users className="h-4 w-4" />
-              </Button>
+              <>
+                <Button variant="ghost" size="icon" onClick={() => navigate("/dashboard")} title="ড্যাশবোর্ড">
+                  <LayoutDashboard className="h-4 w-4" />
+                </Button>
+                <Button variant="ghost" size="icon" onClick={() => navigate("/users")} title="ইউজার ম্যানেজমেন্ট">
+                  <Users className="h-4 w-4" />
+                </Button>
+              </>
             )}
             <ThemeToggle />
             <Button variant="ghost" size="icon" onClick={signOut} title="লগআউট">
@@ -876,6 +891,16 @@ const Notes = () => {
                 {selectedReturnReason === reason ? "✓ " : ""}{reason}
               </Button>
             ))}
+          </div>
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-muted-foreground">অতিরিক্ত নোট (ঐচ্ছিক)</label>
+            <Textarea
+              placeholder="বিস্তারিত কারণ লিখুন..."
+              value={returnNote}
+              onChange={(e) => setReturnNote(e.target.value)}
+              rows={2}
+              className="input-glow bg-white/50 border-white/40 text-sm"
+            />
           </div>
           <DialogFooter>
             <Button
