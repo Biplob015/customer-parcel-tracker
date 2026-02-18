@@ -14,9 +14,45 @@ export type Database = {
   }
   public: {
     Tables: {
+      activity_log: {
+        Row: {
+          action_type: string
+          created_at: string
+          details: string | null
+          id: string
+          note_id: string | null
+          user_id: string | null
+        }
+        Insert: {
+          action_type: string
+          created_at?: string
+          details?: string | null
+          id?: string
+          note_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          action_type?: string
+          created_at?: string
+          details?: string | null
+          id?: string
+          note_id?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "activity_log_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "courier_notes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       courier_note_edits: {
         Row: {
           edited_at: string
+          edited_by: string | null
           id: string
           new_customer_phone: string
           new_issue: string
@@ -26,6 +62,7 @@ export type Database = {
         }
         Insert: {
           edited_at?: string
+          edited_by?: string | null
           id?: string
           new_customer_phone: string
           new_issue: string
@@ -35,6 +72,7 @@ export type Database = {
         }
         Update: {
           edited_at?: string
+          edited_by?: string | null
           id?: string
           new_customer_phone?: string
           new_issue?: string
@@ -56,6 +94,7 @@ export type Database = {
         Row: {
           courier_provider: string
           created_at: string
+          created_by: string | null
           customer_phone: string
           edit_count: number
           id: string
@@ -67,6 +106,7 @@ export type Database = {
         Insert: {
           courier_provider?: string
           created_at?: string
+          created_by?: string | null
           customer_phone: string
           edit_count?: number
           id?: string
@@ -78,6 +118,7 @@ export type Database = {
         Update: {
           courier_provider?: string
           created_at?: string
+          created_by?: string | null
           customer_phone?: string
           edit_count?: number
           id?: string
@@ -88,15 +129,57 @@ export type Database = {
         }
         Relationships: []
       }
+      profiles: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+        }
+        Insert: {
+          created_at?: string
+          id: string
+          name?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+        }
+        Relationships: []
+      }
+      user_roles: {
+        Row: {
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "employee"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -223,6 +306,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "employee"],
+    },
   },
 } as const

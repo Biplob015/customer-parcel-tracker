@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone, PackageSearch } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -111,6 +112,7 @@ const Index = () => {
   const [phone, setPhone] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const { toast } = useToast();
+  const { user } = useAuth();
 
   const [searchPhone, setSearchPhone] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -175,7 +177,7 @@ const Index = () => {
             <h1 className="text-xl font-bold gradient-text">Quick-Shop</h1>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/notes">
+            <Link to={user ? "/notes" : "/auth"}>
               <Button variant="outline" size="sm" className="gap-2 glass border-primary/20 hover:border-primary/40 transition-all group">
                 <div className="relative p-1 rounded-lg bg-gradient-to-br from-primary/20 to-accent/20 group-hover:from-primary/30 group-hover:to-accent/30 transition-all">
                   <PackageSearch className="h-3.5 w-3.5 text-primary" />
