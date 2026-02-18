@@ -1,0 +1,1 @@
+ALTER TABLE public.courier_notes ADD COLUMN courier_provider TEXT NOT NULL DEFAULT 'steadfast';
