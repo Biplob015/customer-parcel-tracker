@@ -197,7 +197,7 @@ serve(async (req) => {
       pathao = pathaoResult;
       bdcourier = bdResult;
 
-      // Extract Steadfast data from BD Courier response
+      // Extract Steadfast data from BD Courier response, fallback to Steadfast API if BD Courier failed
       if (bdcourier) {
         const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
         if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
@@ -207,6 +207,10 @@ serve(async (req) => {
             returned: bdSteadfast.cancel_parcel || 0,
           };
         }
+      }
+      // Fallback: BD Courier failed or no Steadfast data → use Steadfast API directly
+      if (steadfast.total === 0) {
+        steadfast = await searchSteadfast(phone);
       }
     } else if (currentCount < BD_COURIER_KEY_LIMIT * 2) {
       // Next 100 searches (100-199): use BD Courier API Key 2
@@ -218,7 +222,7 @@ serve(async (req) => {
       pathao = pathaoResult;
       bdcourier = bdResult;
 
-      // Extract Steadfast data from BD Courier response
+      // Extract Steadfast data from BD Courier response, fallback to Steadfast API if BD Courier failed
       if (bdcourier) {
         const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
         if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
@@ -228,6 +232,10 @@ serve(async (req) => {
             returned: bdSteadfast.cancel_parcel || 0,
           };
         }
+      }
+      // Fallback: BD Courier failed or no Steadfast data → use Steadfast API directly
+      if (steadfast.total === 0) {
+        steadfast = await searchSteadfast(phone);
       }
     } else {
       // After 200 searches: use Steadfast API directly
