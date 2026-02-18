@@ -85,9 +85,7 @@ const UserManagement = () => {
 
   const updateRoleMutation = useMutation({
     mutationFn: async ({ userId, role }: { userId: string; role: "admin" | "employee" }) => {
-      // Delete existing role
       await supabase.from("user_roles").delete().eq("user_id", userId);
-      // Insert new role
       const { error } = await supabase.from("user_roles").insert({ user_id: userId, role });
       if (error) throw error;
     },
@@ -97,6 +95,23 @@ const UserManagement = () => {
     },
     onError: () => {
       toast({ title: "রোল আপডেট করতে সমস্যা হয়েছে", variant: "destructive" });
+    },
+  });
+
+  const deleteUserMutation = useMutation({
+    mutationFn: async (userId: string) => {
+      const { data, error } = await supabase.functions.invoke("delete-user", {
+        body: { userId },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["all-users-with-roles"] });
+      toast({ title: "ইউজার ডিলিট হয়েছে 🗑️" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "ডিলিট করতে সমস্যা", description: err.message, variant: "destructive" });
     },
   });
 
@@ -172,18 +187,29 @@ const UserManagement = () => {
                     </p>
                   </div>
                   {u.id !== user?.id && (
-                    <Select
-                      value={u.role}
-                      onValueChange={(val) => updateRoleMutation.mutate({ userId: u.id, role: val as "admin" | "employee" })}
-                    >
-                      <SelectTrigger className="w-[130px] glass border-white/30">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="glass-strong">
-                        <SelectItem value="admin">অ্যাডমিন</SelectItem>
-                        <SelectItem value="employee">এমপ্লয়ি</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <div className="flex items-center gap-2">
+                      <Select
+                        value={u.role}
+                        onValueChange={(val) => updateRoleMutation.mutate({ userId: u.id, role: val as "admin" | "employee" })}
+                      >
+                        <SelectTrigger className="w-[130px] glass border-white/30">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="glass-strong">
+                          <SelectItem value="admin">অ্যাডমিন</SelectItem>
+                          <SelectItem value="employee">এমপ্লয়ি</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        size="icon"
+                        variant="destructive"
+                        onClick={() => deleteUserMutation.mutate(u.id)}
+                        disabled={deleteUserMutation.isPending}
+                        title="ইউজার ডিলিট"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   )}
                 </CardContent>
               </Card>
