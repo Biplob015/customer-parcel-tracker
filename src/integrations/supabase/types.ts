@@ -101,6 +101,7 @@ export type Database = {
           id: string
           issue: string
           resolved_at: string | null
+          return_reason: string | null
           status: string
           updated_at: string | null
         }
@@ -114,6 +115,7 @@ export type Database = {
           id?: string
           issue: string
           resolved_at?: string | null
+          return_reason?: string | null
           status?: string
           updated_at?: string | null
         }
@@ -127,6 +129,7 @@ export type Database = {
           id?: string
           issue?: string
           resolved_at?: string | null
+          return_reason?: string | null
           status?: string
           updated_at?: string | null
         }

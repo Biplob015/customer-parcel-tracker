@@ -1,0 +1,1 @@
+ALTER TABLE public.courier_notes ADD COLUMN return_reason text;
