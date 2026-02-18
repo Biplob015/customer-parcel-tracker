@@ -1,15 +1,18 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { format, subDays, startOfDay, endOfDay } from "date-fns";
+import { format, subDays, startOfDay, endOfDay, startOfMonth, endOfMonth, subMonths } from "date-fns";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
   PieChart, Pie, LineChart, Line, CartesianGrid, Legend,
 } from "recharts";
 import {
-  ArrowLeft, Package, CheckCircle2, RotateCcw, TrendingUp, Users, AlertCircle, Truck,
+  ArrowLeft, Package, CheckCircle2, RotateCcw, TrendingUp, Users, AlertCircle, Truck, Download, CalendarIcon,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -37,6 +40,18 @@ const Dashboard = () => {
   const { user, loading: authLoading } = useAuth();
   const { isAdmin } = useUserRole(user?.id);
   const navigate = useNavigate();
+  const { toast } = useToast();
+
+  // Month selector for report: last 12 months
+  const monthOptions = useMemo(() => {
+    const options = [];
+    for (let i = 0; i < 12; i++) {
+      const date = subMonths(new Date(), i);
+      options.push({ value: format(date, "yyyy-MM"), label: format(date, "MMMM yyyy") });
+    }
+    return options;
+  }, []);
+  const [selectedMonth, setSelectedMonth] = useState(monthOptions[0].value);
 
   useEffect(() => {
     if (!authLoading && (!user || !isAdmin)) {
@@ -112,6 +127,51 @@ const Dashboard = () => {
 
     return { total, pending, delivered, returned, deliveryRate, returnRate, reasonBreakdown, steadfast, pathao, highAttempt };
   }, [allNotes]);
+
+  const downloadReport = useCallback(() => {
+    const [year, month] = selectedMonth.split("-").map(Number);
+    const monthStart = startOfMonth(new Date(year, month - 1));
+    const monthEnd = endOfMonth(new Date(year, month - 1));
+    const monthNotes = allNotes.filter((n) => {
+      const created = new Date(n.created_at);
+      return created >= monthStart && created <= monthEnd;
+    });
+    if (monthNotes.length === 0) {
+      toast({ title: "এই মাসে কোনো ডাটা নেই", variant: "destructive" });
+      return;
+    }
+    const headers = ["তারিখ", "ফোন নম্বর", "সমস্যা", "স্ট্যাটাস", "কুরিয়ার", "অ্যাটেম্পট", "রিটার্ন কারণ", "রিটার্ন নোট"];
+    const rows = monthNotes.map((n) => [
+      format(new Date(n.created_at), "dd/MM/yyyy hh:mm a"),
+      n.customer_phone,
+      `"${(n.issue || "").replace(/"/g, '""')}"`,
+      n.status === "pending" ? "পেন্ডিং" : n.status === "delivered" ? "ডেলিভারি" : "রিটার্ন",
+      n.courier_provider === "steadfast" ? "স্টেডফাস্ট" : "পাঠাও",
+      n.attempt_count,
+      n.return_reason || "",
+      `"${(n.return_note || "").replace(/"/g, '""')}"`,
+    ]);
+    const delivered = monthNotes.filter((n) => n.status === "delivered").length;
+    const returned = monthNotes.filter((n) => n.status === "returned").length;
+    const pending = monthNotes.filter((n) => n.status === "pending").length;
+    const summary = [
+      "", "সারসংক্ষেপ",
+      `মোট এন্ট্রি,${monthNotes.length}`,
+      `ডেলিভারি,${delivered} (${monthNotes.length > 0 ? ((delivered / monthNotes.length) * 100).toFixed(1) : 0}%)`,
+      `রিটার্ন,${returned} (${monthNotes.length > 0 ? ((returned / monthNotes.length) * 100).toFixed(1) : 0}%)`,
+      `পেন্ডিং,${pending}`,
+    ];
+    const BOM = "\uFEFF";
+    const csv = BOM + [headers.join(","), ...rows.map((r) => r.join(",")), ...summary].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `report-${selectedMonth}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast({ title: "রিপোর্ট ডাউনলোড হয়েছে ✅" });
+  }, [allNotes, selectedMonth, toast]);
 
   const pieData = [
     { name: "ডেলিভারি", value: stats.delivered, color: "hsl(var(--success))" },
@@ -277,6 +337,34 @@ const Dashboard = () => {
             </CardContent>
           </Card>
         </div>
+
+        {/* Monthly Report Download */}
+        <Card className="glass border-white/30 animate-slide-up" style={{ animationDelay: "0.2s" }}>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <Download className="h-4 w-4 text-primary" /> মাসিক রিপোর্ট ডাউনলোড
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex gap-3 items-center">
+              <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+                <SelectTrigger className="w-[200px] glass border-white/30">
+                  <CalendarIcon className="h-4 w-4 mr-2 text-muted-foreground" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="glass-strong">
+                  {monthOptions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button onClick={downloadReport} className="gap-2 gradient-btn rounded-xl">
+                <Download className="h-4 w-4" /> CSV ডাউনলোড
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">সিলেক্ট করা মাসের সব নোটের রিপোর্ট CSV ফাইলে ডাউনলোড হবে</p>
+          </CardContent>
+        </Card>
       </main>
     </div>
   );
