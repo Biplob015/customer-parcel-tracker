@@ -54,6 +54,7 @@ export type Database = {
       }
       courier_notes: {
         Row: {
+          courier_provider: string
           created_at: string
           customer_phone: string
           edit_count: number
@@ -64,6 +65,7 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
+          courier_provider?: string
           created_at?: string
           customer_phone: string
           edit_count?: number
@@ -74,6 +76,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          courier_provider?: string
           created_at?: string
           customer_phone?: string
           edit_count?: number

@@ -53,6 +53,9 @@ const Notes = () => {
   const [editPhone, setEditPhone] = useState("");
   const [editIssue, setEditIssue] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [courierProvider, setCourierProvider] = useState<"steadfast" | "pathao">("steadfast");
+  const [newNoteProvider, setNewNoteProvider] = useState<"steadfast" | "pathao">("steadfast");
+  const [editProvider, setEditProvider] = useState<"steadfast" | "pathao">("steadfast");
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -73,12 +76,13 @@ const Notes = () => {
   });
 
   const { data: pendingNotes = [] } = useQuery({
-    queryKey: ["courier-notes", "pending"],
+    queryKey: ["courier-notes", "pending", courierProvider],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("courier_notes")
         .select("*")
         .eq("status", "pending")
+        .eq("courier_provider", courierProvider)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data as CourierNote[];
@@ -86,7 +90,7 @@ const Notes = () => {
   });
 
   const { data: deliveredNotes = [] } = useQuery({
-    queryKey: ["courier-notes", "delivered", format(deliveryDate, "yyyy-MM-dd")],
+    queryKey: ["courier-notes", "delivered", format(deliveryDate, "yyyy-MM-dd"), courierProvider],
     queryFn: async () => {
       const dayStart = new Date(deliveryDate);
       dayStart.setHours(0, 0, 0, 0);
@@ -96,6 +100,7 @@ const Notes = () => {
         .from("courier_notes")
         .select("*")
         .eq("status", "delivered")
+        .eq("courier_provider", courierProvider)
         .gte("resolved_at", dayStart.toISOString())
         .lte("resolved_at", dayEnd.toISOString())
         .order("resolved_at", { ascending: false });
@@ -105,7 +110,7 @@ const Notes = () => {
   });
 
   const { data: returnedNotes = [] } = useQuery({
-    queryKey: ["courier-notes", "returned", format(returnDate, "yyyy-MM-dd")],
+    queryKey: ["courier-notes", "returned", format(returnDate, "yyyy-MM-dd"), courierProvider],
     queryFn: async () => {
       const dayStart = new Date(returnDate);
       dayStart.setHours(0, 0, 0, 0);
@@ -115,6 +120,7 @@ const Notes = () => {
         .from("courier_notes")
         .select("*")
         .eq("status", "returned")
+        .eq("courier_provider", courierProvider)
         .gte("resolved_at", dayStart.toISOString())
         .lte("resolved_at", dayEnd.toISOString())
         .order("resolved_at", { ascending: false });
@@ -136,6 +142,7 @@ const Notes = () => {
       const { error } = await supabase.from("courier_notes").insert({
         customer_phone: customerPhone.trim(),
         issue: issue.trim(),
+        courier_provider: newNoteProvider,
       });
       if (error) throw error;
     },
@@ -360,6 +367,36 @@ const Notes = () => {
           </Button>
         </div>
 
+        {/* Provider Toggle */}
+        <div className="flex gap-2 animate-slide-up" style={{ animationDelay: "0.05s" }}>
+          <Button
+            variant={courierProvider === "steadfast" ? "default" : "outline"}
+            size="sm"
+            className={cn(
+              "flex-1 rounded-xl transition-all font-medium",
+              courierProvider === "steadfast"
+                ? "bg-gradient-to-r from-primary to-accent text-white shadow-md"
+                : "glass border-white/30"
+            )}
+            onClick={() => setCourierProvider("steadfast")}
+          >
+            🚚 স্টেডফাস্ট
+          </Button>
+          <Button
+            variant={courierProvider === "pathao" ? "default" : "outline"}
+            size="sm"
+            className={cn(
+              "flex-1 rounded-xl transition-all font-medium",
+              courierProvider === "pathao"
+                ? "bg-gradient-to-r from-primary to-accent text-white shadow-md"
+                : "glass border-white/30"
+            )}
+            onClick={() => setCourierProvider("pathao")}
+          >
+            📦 পাঠাও
+          </Button>
+        </div>
+
         <Tabs defaultValue="pending" className="space-y-4 animate-slide-up" style={{ animationDelay: "0.1s" }}>
           <TabsList className="grid grid-cols-3 w-full glass-strong border-white/30 p-1 rounded-2xl">
             <TabsTrigger value="pending" className="gap-1 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
@@ -409,6 +446,39 @@ const Notes = () => {
             <DialogDescription>কাস্টমারের তথ্য ও সমস্যা লিখুন</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">কুরিয়ার সার্ভিস</label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant={newNoteProvider === "steadfast" ? "default" : "outline"}
+                  size="sm"
+                  className={cn(
+                    "flex-1 rounded-xl transition-all",
+                    newNoteProvider === "steadfast"
+                      ? "bg-gradient-to-r from-primary to-accent text-white shadow-md"
+                      : "glass border-white/30"
+                  )}
+                  onClick={() => setNewNoteProvider("steadfast")}
+                >
+                  🚚 স্টেডফাস্ট
+                </Button>
+                <Button
+                  type="button"
+                  variant={newNoteProvider === "pathao" ? "default" : "outline"}
+                  size="sm"
+                  className={cn(
+                    "flex-1 rounded-xl transition-all",
+                    newNoteProvider === "pathao"
+                      ? "bg-gradient-to-r from-primary to-accent text-white shadow-md"
+                      : "glass border-white/30"
+                  )}
+                  onClick={() => setNewNoteProvider("pathao")}
+                >
+                  📦 পাঠাও
+                </Button>
+              </div>
+            </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
               <Input type="tel" placeholder="01XXXXXXXXX" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={11} className="input-glow bg-white/50 border-white/40" />
