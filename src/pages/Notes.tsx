@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,9 +14,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import logo from "@/assets/logo.png";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { useAuth } from "@/hooks/useAuth";
+import { useUserRole } from "@/hooks/useUserRole";
+import { useProfile } from "@/hooks/useProfile";
+import { ActivityLog } from "@/components/ActivityLog";
 
 interface CourierNote {
   id: string;
@@ -40,6 +44,11 @@ interface NoteEdit {
 }
 
 const Notes = () => {
+  const { user, loading: authLoading, signOut } = useAuth();
+  const { isAdmin } = useUserRole(user?.id);
+  const { data: profile } = useProfile(user?.id);
+  const navigate = useNavigate();
+
   const [dialogOpen, setDialogOpen] = useState(false);
   const [customerPhone, setCustomerPhone] = useState("");
   const [issue, setIssue] = useState("");
@@ -59,6 +68,22 @@ const Notes = () => {
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  // Redirect to auth if not logged in
+  useEffect(() => {
+    if (!authLoading && !user) {
+      navigate("/auth");
+    }
+  }, [authLoading, user, navigate]);
+
+  const logActivity = async (action_type: string, note_id: string | null, details: string) => {
+    await supabase.from("activity_log").insert({
+      user_id: user?.id,
+      action_type,
+      note_id,
+      details,
+    });
+  };
 
   // Fetch edit history for a note
   const { data: editHistory = [] } = useQuery({
@@ -87,6 +112,7 @@ const Notes = () => {
       if (error) throw error;
       return data as CourierNote[];
     },
+    enabled: !!user,
   });
 
   const { data: deliveredNotes = [] } = useQuery({
@@ -107,6 +133,7 @@ const Notes = () => {
       if (error) throw error;
       return data as CourierNote[];
     },
+    enabled: !!user,
   });
 
   const { data: returnedNotes = [] } = useQuery({
@@ -127,6 +154,7 @@ const Notes = () => {
       if (error) throw error;
       return data as CourierNote[];
     },
+    enabled: !!user,
   });
 
   const filterByPhone = (notes: CourierNote[]) => {
@@ -139,15 +167,18 @@ const Notes = () => {
 
   const createNote = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.from("courier_notes").insert({
+      const { data, error } = await supabase.from("courier_notes").insert({
         customer_phone: customerPhone.trim(),
         issue: issue.trim(),
         courier_provider: newNoteProvider,
-      });
+        created_by: user?.id,
+      }).select("id").single();
       if (error) throw error;
+      await logActivity("create", data.id, `নোট তৈরি: ${customerPhone.trim()}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
+      queryClient.invalidateQueries({ queryKey: ["activity-log"] });
       setDialogOpen(false);
       setCustomerPhone("");
       setIssue("");
@@ -165,9 +196,11 @@ const Notes = () => {
         .update({ status, resolved_at: new Date().toISOString() })
         .eq("id", id);
       if (error) throw error;
+      await logActivity("status_change", id, `স্ট্যাটাস: ${status}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
+      queryClient.invalidateQueries({ queryKey: ["activity-log"] });
     },
   });
 
@@ -180,6 +213,7 @@ const Notes = () => {
         new_issue: editIssue.trim(),
         old_customer_phone: editNote.customer_phone,
         new_customer_phone: editPhone.trim(),
+        edited_by: user?.id,
       });
       if (histError) throw histError;
 
@@ -193,15 +227,33 @@ const Notes = () => {
         })
         .eq("id", editNote.id);
       if (error) throw error;
+      await logActivity("edit", editNote.id, `নোট এডিট: ${editPhone.trim()}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
+      queryClient.invalidateQueries({ queryKey: ["activity-log"] });
       setEditDialogOpen(false);
       setEditNote(null);
       toast({ title: "নোট আপডেট হয়েছে ✅" });
     },
     onError: () => {
       toast({ title: "সমস্যা হয়েছে", variant: "destructive" });
+    },
+  });
+
+  const deleteNote = useMutation({
+    mutationFn: async (id: string) => {
+      await logActivity("delete", id, "নোট ডিলিট করা হয়েছে");
+      const { error } = await supabase.from("courier_notes").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
+      queryClient.invalidateQueries({ queryKey: ["activity-log"] });
+      toast({ title: "নোট ডিলিট হয়েছে 🗑️" });
+    },
+    onError: () => {
+      toast({ title: "ডিলিট করতে সমস্যা হয়েছে", variant: "destructive" });
     },
   });
 
@@ -232,6 +284,16 @@ const Notes = () => {
     setViewNote(note);
     setViewDialogOpen(true);
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen mesh-bg flex items-center justify-center">
+        <p className="text-muted-foreground">লোড হচ্ছে...</p>
+      </div>
+    );
+  }
+
+  if (!user) return null;
 
   const DateFilter = ({ date, onSelect }: { date: Date; onSelect: (d: Date | undefined) => void }) => (
     <Popover>
@@ -286,6 +348,17 @@ const Notes = () => {
           <Button size="sm" variant="outline" className="gap-1 flex-1 glass border-white/30 hover:border-accent/40" onClick={() => openEdit(note)}>
             <Pencil className="h-3.5 w-3.5" /> এডিট
           </Button>
+          {isAdmin && (
+            <Button
+              size="sm"
+              variant="destructive"
+              className="gap-1"
+              onClick={() => deleteNote.mutate(note.id)}
+              disabled={deleteNote.isPending}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
 
         {showActions && (
@@ -344,7 +417,16 @@ const Notes = () => {
               <h1 className="text-xl font-bold gradient-text">কুরিয়ার নোট</h1>
             </div>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground hidden sm:block">
+              {profile?.name || user?.email}
+              {isAdmin && <span className="ml-1 text-primary font-medium">(অ্যাডমিন)</span>}
+            </span>
+            <ThemeToggle />
+            <Button variant="ghost" size="icon" onClick={signOut} title="লগআউট">
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -398,7 +480,7 @@ const Notes = () => {
         </div>
 
         <Tabs defaultValue="pending" className="space-y-4 animate-slide-up" style={{ animationDelay: "0.1s" }}>
-          <TabsList className="grid grid-cols-3 w-full glass-strong border-white/30 p-1 rounded-2xl">
+          <TabsList className="grid grid-cols-4 w-full glass-strong border-white/30 p-1 rounded-2xl">
             <TabsTrigger value="pending" className="gap-1 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
               <AlertCircle className="h-3.5 w-3.5" /> পেন্ডিং ({filteredPending.length})
             </TabsTrigger>
@@ -407,6 +489,9 @@ const Notes = () => {
             </TabsTrigger>
             <TabsTrigger value="returned" className="gap-1 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-destructive data-[state=active]:to-destructive/80 data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
               <RotateCcw className="h-3.5 w-3.5" /> রিটার্ন
+            </TabsTrigger>
+            <TabsTrigger value="activity" className="gap-1 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-primary data-[state=active]:to-primary/80 data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
+              <Activity className="h-3.5 w-3.5" /> লগ
             </TabsTrigger>
           </TabsList>
 
@@ -434,6 +519,10 @@ const Notes = () => {
             ) : (
               filteredReturned.map((note) => <NoteCard key={note.id} note={note} />)
             )}
+          </TabsContent>
+
+          <TabsContent value="activity" className="space-y-3">
+            <ActivityLog />
           </TabsContent>
         </Tabs>
       </main>
