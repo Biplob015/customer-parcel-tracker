@@ -388,9 +388,22 @@ const Notes = () => {
   const NoteCard = ({ note, showActions }: { note: CourierNote; showActions?: boolean }) => (
     <Card className={cn("glass card-hover border-white/30 relative overflow-hidden", statusBorderClass(note.status))}>
       {/* Attempt Badge */}
-      <div className="absolute top-0 right-0 z-10">
+      <div className="absolute top-0 right-0 z-10 flex gap-0.5">
+        {note.edit_count > 0 && (
+          <div className={cn(
+            "flex items-center gap-1 px-2 py-1 text-xs font-bold shadow-md",
+            note.edit_count >= 3
+              ? "bg-destructive text-destructive-foreground"
+              : note.edit_count === 2
+                ? "bg-warning text-warning-foreground"
+                : "bg-accent/20 text-accent-foreground"
+          )}>
+            📞 {note.edit_count}বার কল
+          </div>
+        )}
         <div className={cn(
           "flex items-center gap-1 px-2.5 py-1 rounded-bl-xl text-xs font-bold shadow-md",
+          note.edit_count > 0 ? "" : "rounded-bl-xl",
           note.attempt_count >= 3
             ? "bg-destructive text-destructive-foreground"
             : note.attempt_count === 2
@@ -398,7 +411,7 @@ const Notes = () => {
               : "bg-primary/20 text-primary"
         )}>
           <Target className="h-3 w-3" />
-          {note.attempt_count}{note.attempt_count > 1 ? "ম" : "ম"} অ্যাটেম্পট
+          {note.attempt_count}ম অ্যাটেম্পট
         </div>
       </div>
       <CardContent className="p-4 pt-8 space-y-2">
@@ -765,6 +778,35 @@ const Notes = () => {
             <DialogDescription>তথ্য পরিবর্তন করে সেভ করুন</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {/* Call count indicator */}
+            <div className={cn(
+              "flex items-center gap-2 p-3 rounded-xl border",
+              (editNote?.edit_count || 0) >= 2
+                ? "bg-destructive/10 border-destructive/30"
+                : "bg-accent/10 border-accent/30"
+            )}>
+              <div className={cn(
+                "flex items-center justify-center h-8 w-8 rounded-full font-bold text-sm",
+                (editNote?.edit_count || 0) >= 2
+                  ? "bg-destructive text-destructive-foreground"
+                  : "bg-primary text-primary-foreground"
+              )}>
+                {(editNote?.edit_count || 0) + 1}
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  📞 {(editNote?.edit_count || 0) + 1}ম কল
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  সেভ করলে {(editNote?.edit_count || 0) + 1}ম কল হিসেবে গণ্য হবে
+                </p>
+              </div>
+              <div className="ml-auto">
+                <div className="h-5 w-5 rounded-md bg-primary flex items-center justify-center">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-primary-foreground" />
+                </div>
+              </div>
+            </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
               <Input type="tel" placeholder="01XXXXXXXXX" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} maxLength={11} className="input-glow bg-white/50 border-white/40" />
