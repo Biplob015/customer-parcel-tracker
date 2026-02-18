@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -41,6 +41,7 @@ interface NoteEdit {
   old_customer_phone: string;
   new_customer_phone: string;
   edited_at: string;
+  edited_by: string | null;
 }
 
 const Notes = () => {
@@ -84,6 +85,19 @@ const Notes = () => {
       details,
     });
   };
+
+  // Fetch all profiles for name mapping
+  const { data: allProfiles = {} } = useQuery({
+    queryKey: ["all-profiles-map"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles").select("id, name");
+      if (error) throw error;
+      const map: Record<string, string> = {};
+      data?.forEach((p) => { map[p.id] = p.name; });
+      return map;
+    },
+    enabled: !!user,
+  });
 
   // Fetch edit history for a note
   const { data: editHistory = [] } = useQuery({
@@ -422,6 +436,11 @@ const Notes = () => {
               {profile?.name || user?.email}
               {isAdmin && <span className="ml-1 text-primary font-medium">(অ্যাডমিন)</span>}
             </span>
+            {isAdmin && (
+              <Button variant="ghost" size="icon" onClick={() => navigate("/users")} title="ইউজার ম্যানেজমেন্ট">
+                <Users className="h-4 w-4" />
+              </Button>
+            )}
             <ThemeToggle />
             <Button variant="ghost" size="icon" onClick={signOut} title="লগআউট">
               <LogOut className="h-4 w-4" />
@@ -640,9 +659,16 @@ const Notes = () => {
                     <h4 className="text-sm font-semibold text-foreground">এডিট হিস্টোরি</h4>
                     {editHistory.map((edit) => (
                       <div key={edit.id} className="p-3 rounded-xl glass space-y-1.5">
-                        <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                          <Clock className="h-3 w-3" /> {format(new Date(edit.edited_at), "dd MMM yyyy, hh:mm:ss a")}
-                        </p>
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                            <Clock className="h-3 w-3" /> {format(new Date(edit.edited_at), "dd MMM yyyy, hh:mm:ss a")}
+                          </p>
+                          {edit.edited_by && (
+                            <p className="text-xs text-primary flex items-center gap-1 font-medium">
+                              <User className="h-3 w-3" /> {allProfiles[edit.edited_by] || "অজানা"}
+                            </p>
+                          )}
+                        </div>
                         {edit.old_customer_phone !== edit.new_customer_phone && (
                           <p className="text-xs text-muted-foreground">
                             📞 <span className="line-through">{edit.old_customer_phone}</span> → <span className="font-medium text-foreground">{edit.new_customer_phone}</span>
