@@ -79,6 +79,7 @@ const Notes = () => {
   const [newNoteProvider, setNewNoteProvider] = useState<"steadfast" | "pathao">("steadfast");
   const [editProvider, setEditProvider] = useState<"steadfast" | "pathao">("steadfast");
   const [attemptCount, setAttemptCount] = useState(1);
+  const [editAttemptCount, setEditAttemptCount] = useState(1);
   const [returnReasonDialogOpen, setReturnReasonDialogOpen] = useState(false);
   const [selectedReturnReason, setSelectedReturnReason] = useState("");
   const [returningNoteId, setReturningNoteId] = useState<string | null>(null);
@@ -276,6 +277,7 @@ const Notes = () => {
         .update({
           customer_phone: editPhone.trim(),
           issue: editIssue.trim(),
+          attempt_count: editAttemptCount,
           updated_at: new Date().toISOString(),
           edit_count: (editNote.edit_count || 0) + 1,
         })
@@ -331,6 +333,7 @@ const Notes = () => {
     setEditNote(note);
     setEditPhone(note.customer_phone);
     setEditIssue(note.issue);
+    setEditAttemptCount(note.attempt_count || 1);
     setEditDialogOpen(true);
   };
 
@@ -752,6 +755,30 @@ const Notes = () => {
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
               <Textarea placeholder="কি সমস্যা তা লিখুন..." value={editIssue} onChange={(e) => setEditIssue(e.target.value)} rows={3} className="input-glow bg-white/50 border-white/40" />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">রাইডার অ্যাটেম্পট</label>
+              <div className="flex gap-2">
+                {[1, 2, 3, 4, 5].map((num) => (
+                  <Button
+                    key={num}
+                    type="button"
+                    size="sm"
+                    variant={editAttemptCount === num ? "default" : "outline"}
+                    className={cn(
+                      "flex-1 rounded-xl transition-all font-bold",
+                      editAttemptCount === num
+                        ? num >= 3
+                          ? "bg-destructive text-destructive-foreground shadow-md"
+                          : "bg-gradient-to-r from-primary to-accent text-white shadow-md"
+                        : "glass border-white/30"
+                    )}
+                    onClick={() => setEditAttemptCount(num)}
+                  >
+                    {num}
+                  </Button>
+                ))}
+              </div>
             </div>
           </div>
           <DialogFooter>
