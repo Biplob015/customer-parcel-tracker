@@ -1,0 +1,1 @@
+ALTER TABLE public.courier_notes ADD COLUMN attempt_count integer NOT NULL DEFAULT 1;
