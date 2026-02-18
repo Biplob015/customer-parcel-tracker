@@ -29,6 +29,10 @@ const CACHE_TTL = 5 * 60 * 1000;
 const TIMEOUT = 2000;
 const HOORIN_TIMEOUT = 4000;
 
+// Fraud check counter - tracks BD Courier API usage for rotation
+let fraudCheckCounter = 0;
+const BD_COURIER_KEY_LIMIT = 100; // Each BD Courier key handles 100 searches
+
 async function searchPathaoViaHoorin(phone: string): Promise<CourierResult> {
   const apiKey = Deno.env.get("HOORIN_API_KEY");
   if (!apiKey) return { total: 0, delivered: 0, returned: 0 };
@@ -171,19 +175,79 @@ serve(async (req) => {
       });
     }
 
-    const [pathao, steadfast, bdcourier] = await Promise.all([
-      searchPathaoViaHoorin(phone),
-      searchSteadfast(phone),
-      searchBdCourier(phone),
-    ]);
+    // Determine fraud check source based on counter
+    // First 100: BD Courier Key 1, Next 100: BD Courier Key 2, After 200: Steadfast
+    const currentCount = fraudCheckCounter;
+    fraudCheckCounter++;
 
-    // Fallback: Steadfast লিমিট শেষ হলে BD Courier থেকে ডাটা নাও
+    let steadfast: CourierResult = { total: 0, delivered: 0, returned: 0 };
+    let bdcourier: BdCourierData | null = null;
+    let pathao: CourierResult = { total: 0, delivered: 0, returned: 0 };
+
+    // Always fetch Pathao via Hoorin
+    const pathaoPromise = searchPathaoViaHoorin(phone);
+
+    if (currentCount < BD_COURIER_KEY_LIMIT) {
+      // First 100 searches: use BD Courier API Key 1
+      const bdKey1 = Deno.env.get("BDCOURIER_API_KEY");
+      const [pathaoResult, bdResult] = await Promise.all([
+        pathaoPromise,
+        bdKey1 ? tryBdCourierKey(phone, bdKey1) : Promise.resolve(null),
+      ]);
+      pathao = pathaoResult;
+      bdcourier = bdResult;
+
+      // Extract Steadfast data from BD Courier response
+      if (bdcourier) {
+        const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
+        if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
+          steadfast = {
+            total: bdSteadfast.total_parcel || 0,
+            delivered: bdSteadfast.success_parcel || 0,
+            returned: bdSteadfast.cancel_parcel || 0,
+          };
+        }
+      }
+    } else if (currentCount < BD_COURIER_KEY_LIMIT * 2) {
+      // Next 100 searches (100-199): use BD Courier API Key 2
+      const bdKey2 = Deno.env.get("BDCOURIER_API_KEY_2");
+      const [pathaoResult, bdResult] = await Promise.all([
+        pathaoPromise,
+        bdKey2 ? tryBdCourierKey(phone, bdKey2) : Promise.resolve(null),
+      ]);
+      pathao = pathaoResult;
+      bdcourier = bdResult;
+
+      // Extract Steadfast data from BD Courier response
+      if (bdcourier) {
+        const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
+        if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
+          steadfast = {
+            total: bdSteadfast.total_parcel || 0,
+            delivered: bdSteadfast.success_parcel || 0,
+            returned: bdSteadfast.cancel_parcel || 0,
+          };
+        }
+      }
+    } else {
+      // After 200 searches: use Steadfast API directly
+      const [pathaoResult, steadfastResult] = await Promise.all([
+        pathaoPromise,
+        searchSteadfast(phone),
+      ]);
+      pathao = pathaoResult;
+      steadfast = steadfastResult;
+    }
+
+    // Fallback: if Steadfast still 0 and bdcourier has data
     if (steadfast.total === 0 && bdcourier) {
       const bdSteadfast = bdcourier.couriers.find(c => c.name.toLowerCase().includes("steadfast"));
       if (bdSteadfast && (bdSteadfast.total_parcel || 0) > 0) {
-        steadfast.total = bdSteadfast.total_parcel || 0;
-        steadfast.delivered = bdSteadfast.success_parcel || 0;
-        steadfast.returned = bdSteadfast.cancel_parcel || 0;
+        steadfast = {
+          total: bdSteadfast.total_parcel || 0,
+          delivered: bdSteadfast.success_parcel || 0,
+          returned: bdSteadfast.cancel_parcel || 0,
+        };
       }
     }
 
