@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
+export type AppRole = "admin" | "employee" | "rider_incharge";
+
 export const useUserRole = (userId: string | undefined) => {
   const { data: role, isLoading } = useQuery({
     queryKey: ["user-role", userId],
@@ -11,7 +13,7 @@ export const useUserRole = (userId: string | undefined) => {
         .eq("user_id", userId!)
         .maybeSingle();
       if (error) throw error;
-      return data?.role as "admin" | "employee" | null;
+      return data?.role as AppRole | null;
     },
     enabled: !!userId,
   });
@@ -19,6 +21,7 @@ export const useUserRole = (userId: string | undefined) => {
   return {
     role: role ?? "employee",
     isAdmin: role === "admin",
+    isRiderIncharge: role === "rider_incharge",
     isLoading,
   };
 };

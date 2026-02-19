@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { ArrowLeft, UserPlus, Shield, Users, Trash2, Crown } from "lucide-react";
+import { ArrowLeft, UserPlus, Shield, Users, Trash2, Crown, Bike } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,7 +25,7 @@ const UserManagement = () => {
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newName, setNewName] = useState("");
-  const [newRole, setNewRole] = useState<"admin" | "employee">("employee");
+  const [newRole, setNewRole] = useState<"admin" | "employee" | "rider_incharge">("employee");
 
   // Redirect if not admin
   if (!authLoading && !roleLoading && !isAdmin) {
@@ -84,7 +84,7 @@ const UserManagement = () => {
   });
 
   const updateRoleMutation = useMutation({
-    mutationFn: async ({ userId, role }: { userId: string; role: "admin" | "employee" }) => {
+    mutationFn: async ({ userId, role }: { userId: string; role: "admin" | "employee" | "rider_incharge" }) => {
       await supabase.from("user_roles").delete().eq("user_id", userId);
       const { error } = await supabase.from("user_roles").insert({ user_id: userId, role });
       if (error) throw error;
@@ -177,27 +177,30 @@ const UserManagement = () => {
                     <div className="flex items-center gap-2">
                       {u.role === "admin" ? (
                         <Crown className="h-4 w-4 text-warning" />
+                      ) : u.role === "rider_incharge" ? (
+                        <Bike className="h-4 w-4 text-warning" />
                       ) : (
                         <Shield className="h-4 w-4 text-muted-foreground" />
                       )}
                       <span className="font-medium text-foreground">{u.name}</span>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {u.role === "admin" ? "অ্যাডমিন" : "এমপ্লয়ি"}
+                      {u.role === "admin" ? "অ্যাডমিন" : u.role === "rider_incharge" ? "রাইডার ইনচার্জ" : "এমপ্লয়ি"}
                     </p>
                   </div>
                   {u.id !== user?.id && (
                     <div className="flex items-center gap-2">
                       <Select
                         value={u.role}
-                        onValueChange={(val) => updateRoleMutation.mutate({ userId: u.id, role: val as "admin" | "employee" })}
+                        onValueChange={(val) => updateRoleMutation.mutate({ userId: u.id, role: val as "admin" | "employee" | "rider_incharge" })}
                       >
-                        <SelectTrigger className="w-[130px] glass border-white/30">
+                        <SelectTrigger className="w-[150px] glass border-white/30">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="glass-strong">
-                          <SelectItem value="admin">অ্যাডমিন</SelectItem>
                           <SelectItem value="employee">এমপ্লয়ি</SelectItem>
+                          <SelectItem value="rider_incharge">রাইডার ইনচার্জ</SelectItem>
+                          <SelectItem value="admin">অ্যাডমিন</SelectItem>
                         </SelectContent>
                       </Select>
                       <Button
@@ -240,12 +243,13 @@ const UserManagement = () => {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">রোল</label>
-              <Select value={newRole} onValueChange={(v) => setNewRole(v as "admin" | "employee")}>
+              <Select value={newRole} onValueChange={(v) => setNewRole(v as "admin" | "employee" | "rider_incharge")}>
                 <SelectTrigger className="glass border-white/30">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="glass-strong">
                   <SelectItem value="employee">এমপ্লয়ি</SelectItem>
+                  <SelectItem value="rider_incharge">রাইডার ইনচার্জ</SelectItem>
                   <SelectItem value="admin">অ্যাডমিন</SelectItem>
                 </SelectContent>
               </Select>
