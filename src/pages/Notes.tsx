@@ -24,6 +24,7 @@ import { useUserRole } from "@/hooks/useUserRole";
 import { useProfile } from "@/hooks/useProfile";
 import { ActivityLog } from "@/components/ActivityLog";
 import { VoiceInput } from "@/components/VoiceInput";
+import { ChatMessenger } from "@/components/chat/ChatMessenger";
 
 interface CourierNote {
   id: string;
@@ -61,7 +62,7 @@ interface NoteEdit {
 
 const Notes = () => {
   const { user, loading: authLoading, signOut } = useAuth();
-  const { isAdmin } = useUserRole(user?.id);
+  const { isAdmin, role } = useUserRole(user?.id);
   const { data: profile } = useProfile(user?.id);
   const navigate = useNavigate();
 
@@ -1169,6 +1170,13 @@ const Notes = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Floating Chat Messenger */}
+      {user && (
+        <ChatMessenger
+          currentUserId={user.id}
+          currentUserRole={role}
+        />
+      )}
     </div>
   );
 };
