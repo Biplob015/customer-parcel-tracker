@@ -1865,7 +1865,11 @@ const FundFlow = () => {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-foreground">ওপেনিং ব্যালেন্স</label>
-                <Input type="number" placeholder="০" value={editOpeningBalance} onChange={(e) => setEditOpeningBalance(e.target.value)} className="bg-white/50 border-white/40" />
+                <div className="relative">
+                  <Input type="number" value={editOpeningBalance} readOnly className="bg-muted/40 border-white/20 text-foreground font-semibold cursor-not-allowed pr-10" />
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground font-medium bg-muted/60 px-1.5 py-0.5 rounded">অটো</div>
+                </div>
+                <p className="text-[10px] text-muted-foreground">পরিবর্তন করা যাবে না</p>
               </div>
             </div>
 
