@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User, Target, LayoutDashboard } from "lucide-react";
+import { CalendarIcon, Plus, CheckCircle2, RotateCcw, Phone, AlertCircle, ArrowLeft, Eye, Pencil, Clock, Hash, Search, Truck, LogOut, Trash2, Activity, Users, User, Target, LayoutDashboard, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -67,6 +67,7 @@ const Notes = () => {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [customerPhone, setCustomerPhone] = useState("");
+  const [customerName, setCustomerName] = useState("");
   const [issue, setIssue] = useState("");
   const [deliveryDate, setDeliveryDate] = useState<Date>(new Date());
   const [returnDate, setReturnDate] = useState<Date>(new Date());
@@ -76,6 +77,7 @@ const Notes = () => {
   const [editNote, setEditNote] = useState<CourierNote | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editPhone, setEditPhone] = useState("");
+  const [editName, setEditName] = useState("");
   const [editIssue, setEditIssue] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [courierProvider, setCourierProvider] = useState<"steadfast" | "pathao">("steadfast");
@@ -88,6 +90,13 @@ const Notes = () => {
   const [returningNoteId, setReturningNoteId] = useState<string | null>(null);
   const [returnNote, setReturnNote] = useState("");
   const [returnReasonFilter, setReturnReasonFilter] = useState<string>("all");
+  // inline return state (for create/edit dialogs)
+  const [inlineStatus, setInlineStatus] = useState<"pending" | "delivered" | "returned">("pending");
+  const [inlineReturnReason, setInlineReturnReason] = useState("");
+  const [inlineReturnNote, setInlineReturnNote] = useState("");
+  const [editInlineStatus, setEditInlineStatus] = useState<"pending" | "delivered" | "returned">("pending");
+  const [editInlineReturnReason, setEditInlineReturnReason] = useState("");
+  const [editInlineReturnNote, setEditInlineReturnNote] = useState("");
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -203,25 +212,50 @@ const Notes = () => {
     (n) => returnReasonFilter === "all" || n.return_reason === returnReasonFilter
   );
 
+  const copyPhone = (phone: string) => {
+    navigator.clipboard.writeText(phone);
+    toast({ title: "✅ নম্বর কপি হয়েছে" });
+  };
+
   const createNote = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.from("courier_notes").insert({
+      // Build issue with name if provided
+      const issueFinal = customerName.trim()
+        ? `[${customerName.trim()}] ${issue.trim()}`
+        : issue.trim();
+
+      const insertData: any = {
         customer_phone: customerPhone.trim(),
-        issue: issue.trim(),
+        issue: issueFinal,
         courier_provider: newNoteProvider,
         created_by: user?.id,
         attempt_count: attemptCount,
-      }).select("id").single();
+      };
+
+      if (inlineStatus !== "pending") {
+        insertData.status = inlineStatus;
+        insertData.resolved_at = new Date().toISOString();
+        if (inlineStatus === "returned" && inlineReturnReason) {
+          insertData.return_reason = inlineReturnReason;
+          if (inlineReturnNote.trim()) insertData.return_note = inlineReturnNote.trim();
+        }
+      }
+
+      const { data, error } = await supabase.from("courier_notes").insert(insertData).select("id").single();
       if (error) throw error;
-      await logActivity("create", data.id, `নোট তৈরি: ${customerPhone.trim()}`);
+      await logActivity("create", data.id, `নোট তৈরি: ${customerPhone.trim()} (${inlineStatus})`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
       queryClient.invalidateQueries({ queryKey: ["activity-log"] });
       setDialogOpen(false);
       setCustomerPhone("");
+      setCustomerName("");
       setIssue("");
       setAttemptCount(1);
+      setInlineStatus("pending");
+      setInlineReturnReason("");
+      setInlineReturnNote("");
       toast({ title: "নোট তৈরি হয়েছে ✅" });
     },
     onError: () => {
@@ -269,34 +303,53 @@ const Notes = () => {
   const editNoteMutation = useMutation({
     mutationFn: async () => {
       if (!editNote) return;
+      const issueFinal = editName.trim()
+        ? `[${editName.trim()}] ${editIssue.trim()}`
+        : editIssue.trim();
+
       const { error: histError } = await supabase.from("courier_note_edits").insert({
         note_id: editNote.id,
         old_issue: editNote.issue,
-        new_issue: editIssue.trim(),
+        new_issue: issueFinal,
         old_customer_phone: editNote.customer_phone,
         new_customer_phone: editPhone.trim(),
         edited_by: user?.id,
       });
       if (histError) throw histError;
 
+      const updateData: any = {
+        customer_phone: editPhone.trim(),
+        issue: issueFinal,
+        attempt_count: editAttemptCount,
+        updated_at: new Date().toISOString(),
+        edit_count: (editNote.edit_count || 0) + 1,
+      };
+
+      // Handle inline status change from edit dialog
+      if (editInlineStatus !== "pending") {
+        updateData.status = editInlineStatus;
+        updateData.resolved_at = new Date().toISOString();
+        if (editInlineStatus === "returned" && editInlineReturnReason) {
+          updateData.return_reason = editInlineReturnReason;
+          if (editInlineReturnNote.trim()) updateData.return_note = editInlineReturnNote.trim();
+        }
+      }
+
       const { error } = await supabase
         .from("courier_notes")
-        .update({
-          customer_phone: editPhone.trim(),
-          issue: editIssue.trim(),
-          attempt_count: editAttemptCount,
-          updated_at: new Date().toISOString(),
-          edit_count: (editNote.edit_count || 0) + 1,
-        })
+        .update(updateData)
         .eq("id", editNote.id);
       if (error) throw error;
-      await logActivity("edit", editNote.id, `নোট এডিট: ${editPhone.trim()}`);
+      await logActivity("edit", editNote.id, `নোট এডিট: ${editPhone.trim()} (${editInlineStatus})`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
       queryClient.invalidateQueries({ queryKey: ["activity-log"] });
       setEditDialogOpen(false);
       setEditNote(null);
+      setEditInlineStatus("pending");
+      setEditInlineReturnReason("");
+      setEditInlineReturnNote("");
       toast({ title: "নোট আপডেট হয়েছে ✅" });
     },
     onError: () => {
@@ -339,8 +392,19 @@ const Notes = () => {
   const openEdit = (note: CourierNote) => {
     setEditNote(note);
     setEditPhone(note.customer_phone);
-    setEditIssue(note.issue);
+    // Extract name if issue starts with [Name]
+    const nameMatch = note.issue.match(/^\[(.+?)\]\s*/);
+    if (nameMatch) {
+      setEditName(nameMatch[1]);
+      setEditIssue(note.issue.replace(/^\[.+?\]\s*/, ""));
+    } else {
+      setEditName("");
+      setEditIssue(note.issue);
+    }
     setEditAttemptCount(note.attempt_count || 1);
+    setEditInlineStatus("pending");
+    setEditInlineReturnReason("");
+    setEditInlineReturnNote("");
     setEditDialogOpen(true);
   };
 
@@ -418,13 +482,28 @@ const Notes = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-medium text-foreground">
             <Phone className="h-3.5 w-3.5 text-primary" />
+            {/* Extract and show name if present */}
             {note.customer_phone}
+            <button
+              type="button"
+              className="ml-0.5 p-1 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors"
+              title="কপি করুন"
+              onClick={(e) => { e.stopPropagation(); copyPhone(note.customer_phone); }}
+            >
+              <Copy className="h-3 w-3" />
+            </button>
           </div>
           <span className="text-xs text-muted-foreground">
             {format(new Date(note.created_at), "dd MMM, hh:mm a")}
           </span>
         </div>
-        <p className="text-sm text-muted-foreground">{note.issue}</p>
+        {/* Show name badge if issue has [Name] prefix */}
+        {note.issue.match(/^\[(.+?)\]/) && (
+          <p className="text-xs font-semibold text-primary flex items-center gap-1">
+            <User className="h-3 w-3" /> {note.issue.match(/^\[(.+?)\]/)![1]}
+          </p>
+        )}
+        <p className="text-sm text-muted-foreground">{note.issue.replace(/^\[.+?\]\s*/, "")}</p>
 
         {note.edit_count > 0 && (
           <p className="text-xs text-muted-foreground flex items-center gap-1">
@@ -730,8 +809,17 @@ const Notes = () => {
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
-              <Input type="tel" placeholder="01XXXXXXXXX" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={11} className="input-glow bg-white/50 border-white/40" />
+              <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর ও নাম</label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input type="tel" placeholder="01XXXXXXXXX" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={11} className="pl-9 input-glow bg-white/50 border-white/40" />
+                </div>
+                <div className="relative flex-1">
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input placeholder="কাস্টমার নাম (ঐচ্ছিক)" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="pl-9 input-glow bg-white/50 border-white/40" />
+                </div>
+              </div>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
@@ -760,6 +848,56 @@ const Notes = () => {
                   </Button>
                 ))}
               </div>
+            </div>
+
+            {/* Inline status marking */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">স্ট্যাটাস মার্ক করুন</label>
+              <div className="flex gap-2">
+                {[
+                  { val: "pending", label: "⏳ পেন্ডিং", cls: "glass border-white/30", active: "bg-primary/20 border-primary/40 text-primary" },
+                  { val: "delivered", label: "✅ ডেলিভারি", cls: "glass border-white/30", active: "bg-success/20 border-success/40 text-success" },
+                  { val: "returned", label: "🔄 রিটার্ন", cls: "glass border-white/30", active: "bg-destructive/20 border-destructive/40 text-destructive" },
+                ].map(({ val, label, cls, active }) => (
+                  <Button
+                    key={val}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={cn("flex-1 rounded-xl text-xs transition-all border", inlineStatus === val ? active : cls)}
+                    onClick={() => { setInlineStatus(val as typeof inlineStatus); setInlineReturnReason(""); setInlineReturnNote(""); }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {inlineStatus === "returned" && (
+                <div className="space-y-2 mt-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {RETURN_REASONS.map((reason) => (
+                      <button
+                        key={reason}
+                        type="button"
+                        className={cn(
+                          "text-xs px-2.5 py-1 rounded-full border transition-all",
+                          inlineReturnReason === reason
+                            ? "bg-destructive text-destructive-foreground border-destructive"
+                            : "glass border-white/30 text-muted-foreground hover:border-destructive/30"
+                        )}
+                        onClick={() => setInlineReturnReason(reason)}
+                      >
+                        {reason}
+                      </button>
+                    ))}
+                  </div>
+                  <Input
+                    placeholder="অতিরিক্ত নোট (ঐচ্ছিক)"
+                    value={inlineReturnNote}
+                    onChange={(e) => setInlineReturnNote(e.target.value)}
+                    className="text-sm bg-white/50 border-white/40"
+                  />
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter>
@@ -808,8 +946,17 @@ const Notes = () => {
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর</label>
-              <Input type="tel" placeholder="01XXXXXXXXX" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} maxLength={11} className="input-glow bg-white/50 border-white/40" />
+              <label className="text-sm font-medium text-foreground">কাস্টমার নম্বর ও নাম</label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input type="tel" placeholder="01XXXXXXXXX" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} maxLength={11} className="pl-9 input-glow bg-white/50 border-white/40" />
+                </div>
+                <div className="relative flex-1">
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input placeholder="কাস্টমার নাম (ঐচ্ছিক)" value={editName} onChange={(e) => setEditName(e.target.value)} className="pl-9 input-glow bg-white/50 border-white/40" />
+                </div>
+              </div>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
@@ -838,6 +985,56 @@ const Notes = () => {
                   </Button>
                 ))}
               </div>
+            </div>
+
+            {/* Inline status marking in edit */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">স্ট্যাটাস পরিবর্তন করুন</label>
+              <div className="flex gap-2">
+                {[
+                  { val: "pending", label: "⏳ পেন্ডিং", active: "bg-primary/20 border-primary/40 text-primary" },
+                  { val: "delivered", label: "✅ ডেলিভারি", active: "bg-success/20 border-success/40 text-success" },
+                  { val: "returned", label: "🔄 রিটার্ন", active: "bg-destructive/20 border-destructive/40 text-destructive" },
+                ].map(({ val, label, active }) => (
+                  <Button
+                    key={val}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={cn("flex-1 rounded-xl text-xs transition-all border", editInlineStatus === val ? active : "glass border-white/30")}
+                    onClick={() => { setEditInlineStatus(val as typeof editInlineStatus); setEditInlineReturnReason(""); setEditInlineReturnNote(""); }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {editInlineStatus === "returned" && (
+                <div className="space-y-2 mt-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {RETURN_REASONS.map((reason) => (
+                      <button
+                        key={reason}
+                        type="button"
+                        className={cn(
+                          "text-xs px-2.5 py-1 rounded-full border transition-all",
+                          editInlineReturnReason === reason
+                            ? "bg-destructive text-destructive-foreground border-destructive"
+                            : "glass border-white/30 text-muted-foreground hover:border-destructive/30"
+                        )}
+                        onClick={() => setEditInlineReturnReason(reason)}
+                      >
+                        {reason}
+                      </button>
+                    ))}
+                  </div>
+                  <Input
+                    placeholder="অতিরিক্ত নোট (ঐচ্ছিক)"
+                    value={editInlineReturnNote}
+                    onChange={(e) => setEditInlineReturnNote(e.target.value)}
+                    className="text-sm bg-white/50 border-white/40"
+                  />
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter>
