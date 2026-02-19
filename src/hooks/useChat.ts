@@ -10,6 +10,9 @@ export interface ChatMessage {
   content: string;
   is_read: boolean;
   created_at: string;
+  file_url?: string | null;
+  file_name?: string | null;
+  file_type?: string | null;
 }
 
 export interface ChatUser {
@@ -35,6 +38,24 @@ export function playNotificationSound() {
   } catch (e) {
     // Audio not supported
   }
+}
+
+export async function uploadChatFile(
+  file: File,
+  senderId: string
+): Promise<{ url: string; name: string; type: string }> {
+  const ext = file.name.split(".").pop();
+  const path = `${senderId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from("chat-attachments")
+    .upload(path, file, { cacheControl: "3600", upsert: false });
+
+  if (error) throw error;
+
+  const { data } = supabase.storage.from("chat-attachments").getPublicUrl(path);
+
+  return { url: data.publicUrl, name: file.name, type: file.type };
 }
 
 export function useChat(currentUserId: string | undefined, currentUserRole: string) {
@@ -78,7 +99,7 @@ export function useChat(currentUserId: string | undefined, currentUserRole: stri
   });
 
   // Fetch messages for active conversation
-  const { data: messages = [], refetch: refetchMessages } = useQuery<ChatMessage[]>({
+  const { data: messages = [] } = useQuery<ChatMessage[]>({
     queryKey: ["chat-messages", currentUserId, activeConversationUserId],
     queryFn: async () => {
       if (!activeConversationUserId || !currentUserId) return [];
@@ -96,7 +117,7 @@ export function useChat(currentUserId: string | undefined, currentUserRole: stri
   });
 
   // Unread counts per user
-  const { data: unreadCounts = {}, refetch: refetchUnread } = useQuery<Record<string, number>>({
+  const { data: unreadCounts = {} } = useQuery<Record<string, number>>({
     queryKey: ["chat-unread", currentUserId],
     queryFn: async () => {
       if (!currentUserId) return {};
@@ -118,14 +139,29 @@ export function useChat(currentUserId: string | undefined, currentUserRole: stri
 
   const totalUnread = Object.values(unreadCounts).reduce((a, b) => a + b, 0);
 
-  // Send message
+  // Send message (with optional attachment)
   const sendMessage = useMutation({
-    mutationFn: async ({ content, receiverId }: { content: string; receiverId: string }) => {
+    mutationFn: async ({
+      content,
+      receiverId,
+      fileUrl,
+      fileName,
+      fileType,
+    }: {
+      content: string;
+      receiverId: string;
+      fileUrl?: string;
+      fileName?: string;
+      fileType?: string;
+    }) => {
       if (!currentUserId) throw new Error("Not authenticated");
       const { error } = await supabase.from("chat_messages").insert({
         sender_id: currentUserId,
         receiver_id: receiverId,
-        content: content.trim(),
+        content: content.trim() || (fileName ? fileName : ""),
+        file_url: fileUrl || null,
+        file_name: fileName || null,
+        file_type: fileType || null,
       });
       if (error) throw error;
     },
@@ -158,16 +194,20 @@ export function useChat(currentUserId: string | undefined, currentUserRole: stri
         (payload) => {
           const msg = payload.new as ChatMessage;
           if (msg.receiver_id === currentUserId) {
-            // New incoming message
             playNotificationSound();
             queryClient.invalidateQueries({ queryKey: ["chat-messages"] });
             queryClient.invalidateQueries({ queryKey: ["chat-unread", currentUserId] });
 
-            // Show toast only if not in active conversation with this sender
             const senderName = chatUsers.find((u) => u.id === msg.sender_id)?.name || "কেউ";
+            const preview = msg.file_name
+              ? `📎 ${msg.file_name}`
+              : msg.content.length > 60
+              ? msg.content.slice(0, 60) + "…"
+              : msg.content;
+
             toast({
               title: `💬 ${senderName}`,
-              description: msg.content.length > 60 ? msg.content.slice(0, 60) + "…" : msg.content,
+              description: preview,
             });
           } else if (msg.sender_id === currentUserId) {
             queryClient.invalidateQueries({ queryKey: ["chat-messages"] });
@@ -191,6 +231,5 @@ export function useChat(currentUserId: string | undefined, currentUserRole: stri
     setActiveConversationUserId,
     sendMessage,
     markAsRead,
-    refetchMessages,
   };
 }

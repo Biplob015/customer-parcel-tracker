@@ -54,9 +54,9 @@ export function ChatMessenger({ currentUserId, currentUserRole }: ChatMessengerP
     setActiveConversationUserId(null);
   };
 
-  const handleSend = (content: string) => {
+  const handleSend = (content: string, fileUrl?: string, fileName?: string, fileType?: string) => {
     if (!activeConversationUserId) return;
-    sendMessage.mutate({ content, receiverId: activeConversationUserId });
+    sendMessage.mutate({ content, receiverId: activeConversationUserId, fileUrl, fileName, fileType });
   };
 
   if (!mounted) return null;
@@ -137,7 +137,7 @@ export function ChatMessenger({ currentUserId, currentUserRole }: ChatMessengerP
         {/* Content */}
         <div className="h-[420px] flex flex-col">
           {activeUser ? (
-            <ChatWindow
+          <ChatWindow
               currentUserId={currentUserId}
               otherUser={activeUser}
               messages={messages}
