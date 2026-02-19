@@ -76,10 +76,46 @@ const FundFlow = () => {
   const [showTemplates, setShowTemplates] = useState<"received" | "payment" | "advance" | null>(null);
 
   // Common particulars templates for quick-fill
-  const TEMPLATES = {
+  const DEFAULT_TEMPLATES = {
     received: ["কোড সেল", "পণ্য বিক্রয়", "ডেলিভারি চার্জ", "অগ্রিম আদায়", "অন্যান্য আয়"],
     payment: ["বেতন", "অফিস ভাড়া", "পণ্য ক্রয়", "কুরিয়ার চার্জ", "বিজ্ঞাপন", "বিদ্যুৎ বিল", "ইন্টারনেট", "অন্যান্য ব্যয়"],
     advance: ["রহিম", "করিম", "জামাল", "সাকিব", "কর্মী অগ্রিম"],
+  };
+
+  const STORAGE_KEY = "fundflow_custom_templates";
+
+  const loadCustomTemplates = (): Record<string, string[]> => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; }
+  };
+
+  const [customTemplates, setCustomTemplates] = useState<Record<string, string[]>>(loadCustomTemplates);
+  const [newTemplateName, setNewTemplateName] = useState("");
+  const [templateAddingFor, setTemplateAddingFor] = useState<"received" | "payment" | "advance" | null>(null);
+
+  const saveCustomTemplate = (type: "received" | "payment" | "advance", name: string) => {
+    if (!name.trim()) return;
+    setCustomTemplates((prev) => {
+      const updated = { ...prev, [type]: [...(prev[type] || []), name.trim()] };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      return updated;
+    });
+    setNewTemplateName("");
+    setTemplateAddingFor(null);
+    toast({ title: `✅ "${name.trim()}" টেমপ্লেটে যোগ হয়েছে` });
+  };
+
+  const removeCustomTemplate = (type: string, name: string) => {
+    setCustomTemplates((prev) => {
+      const updated = { ...prev, [type]: (prev[type] || []).filter((t) => t !== name) };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const TEMPLATES = {
+    received: [...DEFAULT_TEMPLATES.received, ...(customTemplates.received || [])],
+    payment: [...DEFAULT_TEMPLATES.payment, ...(customTemplates.payment || [])],
+    advance: [...DEFAULT_TEMPLATES.advance, ...(customTemplates.advance || [])],
   };
 
   const [receivedItems, setReceivedItems] = useState<LineItem[]>([{ particulars: "", amount: 0, sort_order: 0 }]);
@@ -817,6 +853,17 @@ const FundFlow = () => {
       : (type === "received" ? totalReceived : type === "payment" ? totalPayment : totalAdvance);
     const templateKey = type as keyof typeof TEMPLATES;
     const activeTemplate = !isEdit && showTemplates === type;
+    const customList = customTemplates[type] || [];
+
+    const applyTemplate = (tmpl: string) => {
+      const setter = type === "received" ? setReceivedItems : type === "payment" ? setPaymentItems : setAdvanceItems;
+      setter((prev) => {
+        const emptyIdx = prev.findIndex((i) => !i.particulars.trim());
+        if (emptyIdx >= 0) return prev.map((item, i) => i === emptyIdx ? { ...item, particulars: tmpl } : item);
+        return [...prev, { particulars: tmpl, amount: 0, sort_order: prev.length }];
+      });
+      setShowTemplates(null);
+    };
 
     return (
       <div className="space-y-2">
@@ -824,7 +871,7 @@ const FundFlow = () => {
           <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground">{icon} {title}</h4>
           <div className="flex items-center gap-1">
             {!isEdit && (
-              <Button size="sm" variant="ghost" className="gap-1 text-xs text-muted-foreground" onClick={() => setShowTemplates(activeTemplate ? null : type)}>
+              <Button size="sm" variant="ghost" className="gap-1 text-xs text-muted-foreground" onClick={() => { setShowTemplates(activeTemplate ? null : type); setTemplateAddingFor(null); setNewTemplateName(""); }}>
                 <Zap className="h-3 w-3" /> টেমপ্লেট
               </Button>
             )}
@@ -833,28 +880,76 @@ const FundFlow = () => {
         </div>
         {/* Quick template chips */}
         {activeTemplate && (
-          <div className="flex flex-wrap gap-1.5 p-2 rounded-lg bg-muted/30 border border-white/20">
-            {TEMPLATES[templateKey].map((tmpl) => (
+          <div className="space-y-2 p-3 rounded-lg bg-muted/30 border border-white/20">
+            {/* Default templates */}
+            <div className="flex flex-wrap gap-1.5">
+              {DEFAULT_TEMPLATES[templateKey].map((tmpl) => (
+                <button
+                  key={tmpl}
+                  type="button"
+                  className="text-xs px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-colors font-medium"
+                  onClick={() => applyTemplate(tmpl)}
+                >
+                  {tmpl}
+                </button>
+              ))}
+            </div>
+
+            {/* Custom templates */}
+            {customList.length > 0 && (
+              <>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-px bg-border/50" />
+                  <span className="text-[10px] text-muted-foreground font-medium">কাস্টম</span>
+                  <div className="flex-1 h-px bg-border/50" />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {customList.map((tmpl) => (
+                    <div key={tmpl} className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        className="text-xs px-2.5 py-1 rounded-l-full bg-accent/20 border border-accent/30 text-accent-foreground hover:bg-accent/30 transition-colors font-medium"
+                        onClick={() => applyTemplate(tmpl)}
+                      >
+                        {tmpl}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-[10px] px-1.5 py-1 rounded-r-full bg-destructive/10 border border-destructive/20 text-destructive hover:bg-destructive/20 transition-colors"
+                        title="মুছুন"
+                        onClick={() => removeCustomTemplate(type, tmpl)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* Add new custom template */}
+            {templateAddingFor === type ? (
+              <div className="flex gap-2 pt-1">
+                <Input
+                  autoFocus
+                  placeholder="নতুন নাম লিখুন..."
+                  value={newTemplateName}
+                  onChange={(e) => setNewTemplateName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") saveCustomTemplate(type, newTemplateName); if (e.key === "Escape") { setTemplateAddingFor(null); setNewTemplateName(""); } }}
+                  className="h-7 text-xs bg-white/50 border-white/40 flex-1"
+                />
+                <Button size="sm" className="h-7 text-xs px-3" onClick={() => saveCustomTemplate(type, newTemplateName)}>সেভ</Button>
+                <Button size="sm" variant="ghost" className="h-7 text-xs px-2" onClick={() => { setTemplateAddingFor(null); setNewTemplateName(""); }}>বাতিল</Button>
+              </div>
+            ) : (
               <button
-                key={tmpl}
                 type="button"
-                className="text-xs px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-colors font-medium"
-                onClick={() => {
-                  const setter = type === "received" ? setReceivedItems : type === "payment" ? setPaymentItems : setAdvanceItems;
-                  setter((prev) => {
-                    // Fill empty slot or add new
-                    const emptyIdx = prev.findIndex((i) => !i.particulars.trim());
-                    if (emptyIdx >= 0) {
-                      return prev.map((item, i) => i === emptyIdx ? { ...item, particulars: tmpl } : item);
-                    }
-                    return [...prev, { particulars: tmpl, amount: 0, sort_order: prev.length }];
-                  });
-                  setShowTemplates(null);
-                }}
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors pt-0.5"
+                onClick={() => setTemplateAddingFor(type)}
               >
-                {tmpl}
+                <Plus className="h-3 w-3" /> কাস্টম টেমপ্লেট যোগ করুন
               </button>
-            ))}
+            )}
           </div>
         )}
         {items.map((item, idx) => (
