@@ -479,7 +479,7 @@ const FundFlow = () => {
         )}
 
         {/* Monthly Line Chart */}
-        {entries.length > 1 && (
+        {entries.length > 0 && (
           <Card className="glass border-white/30">
             <CardHeader className="pb-2 pt-4 px-4">
               <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -488,28 +488,69 @@ const FundFlow = () => {
               </CardTitle>
             </CardHeader>
             <CardContent className="px-2 pb-4">
-              <ResponsiveContainer width="100%" height={220}>
+              <ResponsiveContainer width="100%" height={240}>
                 <LineChart
-                  data={[...entries].sort((a, b) => a.entry_date.localeCompare(b.entry_date)).map((e) => ({
-                    day: format(new Date(e.entry_date + "T00:00:00"), "dd"),
-                    আয়: Number(e.total_received),
-                    ব্যয়: Number(e.total_payment),
-                    ক্যাশ: Number(e.closing_cash_in_hand),
-                  }))}
-                  margin={{ top: 5, right: 16, left: 0, bottom: 5 }}
+                  data={[...entries]
+                    .sort((a, b) => a.entry_date.localeCompare(b.entry_date))
+                    .map((e) => ({
+                      day: format(new Date(e.entry_date + "T00:00:00"), "d MMM"),
+                      আয়: Number(e.total_received),
+                      ব্যয়: Number(e.total_payment),
+                      "ক্যাশ ইন হ্যান্ড": Number(e.closing_cash_in_hand),
+                    }))}
+                  margin={{ top: 8, right: 16, left: 0, bottom: 5 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.4} />
-                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} />
-                  <YAxis tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v} width={38} />
+                  <XAxis
+                    dataKey="day"
+                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                    tickLine={false}
+                    axisLine={false}
+                    interval={entries.length > 10 ? 2 : 0}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)}
+                    width={40}
+                  />
                   <Tooltip
-                    contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: "8px", fontSize: 12 }}
-                    labelFormatter={(label) => `${label} ${format(filterDate, "MMM")}`}
-                    formatter={(value: number) => [`৳${value.toLocaleString()}`, undefined]}
+                    contentStyle={{
+                      background: "hsl(var(--popover))",
+                      border: "1px solid hsl(var(--border))",
+                      borderRadius: "8px",
+                      fontSize: 12,
+                      color: "hsl(var(--popover-foreground))",
+                    }}
+                    formatter={(value: number) => [`৳${value.toLocaleString("bn-BD")}`, undefined]}
                   />
                   <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-                  <Line type="monotone" dataKey="আয়" stroke="hsl(var(--chart-2))" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-                  <Line type="monotone" dataKey="ব্যয়" stroke="hsl(var(--destructive))" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-                  <Line type="monotone" dataKey="ক্যাশ" stroke="hsl(var(--primary))" strokeWidth={2} strokeDasharray="4 2" dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                  <Line
+                    type="monotone"
+                    dataKey="আয়"
+                    stroke="hsl(142, 71%, 45%)"
+                    strokeWidth={2.5}
+                    dot={{ r: 4, fill: "hsl(142, 71%, 45%)" }}
+                    activeDot={{ r: 6 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="ব্যয়"
+                    stroke="hsl(var(--destructive))"
+                    strokeWidth={2.5}
+                    dot={{ r: 4, fill: "hsl(var(--destructive))" }}
+                    activeDot={{ r: 6 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="ক্যাশ ইন হ্যান্ড"
+                    stroke="hsl(var(--primary))"
+                    strokeWidth={2}
+                    strokeDasharray="5 3"
+                    dot={{ r: 3 }}
+                    activeDot={{ r: 5 }}
+                  />
                 </LineChart>
               </ResponsiveContainer>
             </CardContent>
