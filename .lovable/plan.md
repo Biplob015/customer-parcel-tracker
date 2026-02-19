@@ -1,108 +1,151 @@
 
-## ফান্ড ফ্লো পেজ — বড় আপগ্রেড পরিকল্পনা
+# Live Chat Messenger Feature — Courier Notes
 
-### ব্যবহারকারীর চাহিদা বিশ্লেষণ
+## Overview
 
-১. **Admin-only access** — ফান্ড ফ্লো পেজটি শুধু অ্যাডমিনরাই দেখতে পারবে, অন্যরা `/auth` বা `/notes`-এ রিডাইরেক্ট হবে। Index পেজের "ফান্ড ফ্লো" বাটনটিও শুধু অ্যাডমিনদের দেখাবে।
-২. **ফিনান্সিয়াল ড্যাশবোর্ড** — পেজের উপরে একটি সুন্দর ড্যাশবোর্ড সেকশন যেখানে থাকবে:
-   - মোট ক্যাশ ইন হ্যান্ড (সর্বশেষ ক্লোজিং)
-   - কার কাছে কত অ্যাডভান্স পাওনা (advance items এর পার্সন-ওয়াইজ সামারি)
-   - মাসিক আয় vs ব্যয় তুলনা
-   - নেট পজিশন
-৩. **খাত-ভিত্তিক চার্ট** — কোন particulars-এ কত টাকা আয়/ব্যয় হয়েছে তার বার চার্ট
-৪. **সুন্দর প্রিন্ট/PDF** — প্রফেশনাল PDF লেআউট, কোম্পানি লোগো সহ, কালার কোডেড সেকশন, প্রপার ফন্ট এবং স্পেসিং
+একটি সম্পূর্ণ পপ-আপ মেসেঞ্জার সিস্টেম তৈরি করা হবে যেখানে:
+- যেকোনো **Employee** → **Rider Incharge** কে মেসেজ পাঠাতে পারবে
+- **Rider Incharge** → যেকোনো Employee কে মেসেজ পাঠাতে পারবে
+- **Admin** → সব কনভার্সেশন দেখতে পারবে
+- রিয়েলটাইম নোটিফিকেশন + সাউন্ড
 
 ---
 
-### Technical Changes
+## Database Changes (Migrations)
 
-#### ১. Access Control (ফান্ড ফ্লো পেজ)
-**ফাইল:** `src/pages/FundFlow.tsx`
-
-বর্তমানে পেজটি শুধু `!!user` চেক করে। আপগ্রেড:
-```tsx
-// বর্তমান
-useEffect(() => {
-  if (!authLoading && !user) navigate("/auth");
-}, [authLoading, user, navigate]);
-
-// নতুন
-useEffect(() => {
-  if (!authLoading && (!user || (!isAdmin && !isLoading))) navigate("/notes");
-}, [authLoading, user, isAdmin, isLoading, navigate]);
-```
-
-#### ২. Index পেজে ফান্ড ফ্লো বাটন
-**ফাইল:** `src/pages/Index.tsx`
-
-- `useUserRole` হুক ইমপোর্ট করে `isAdmin` চেক করা হবে
-- ফান্ড ফ্লো বাটন শুধু `isAdmin === true` হলেই দেখাবে
-
-#### ৩. ফিনান্সিয়াল ড্যাশবোর্ড সেকশন
-**ফাইল:** `src/pages/FundFlow.tsx`
-
-সমস্ত এন্ট্রির ডাটা দিয়ে নিচের তথ্য দেখানো হবে:
-
-**ক্যাশ অবস্থান কার্ড (সর্বশেষ তারিখ অনুযায়ী):**
-- সর্বশেষ ক্লোজিং ক্যাশ ইন হ্যান্ড
-- সর্বশেষ ক্লোজিং ব্যালেন্স
-- এই মাসে মোট আয়
-- এই মাসে মোট ব্যয়
-
-**অ্যাডভান্স সামারি (কার কাছে কত পাবো):**
-- সমস্ত advance items গ্রুপ করে particulars নাম অনুযায়ী টোটাল দেখানো হবে
-- একটি ছোট টেবিল/লিস্ট আকারে
-
-#### ৪. খাত-ভিত্তিক বার চার্ট
-**ফাইল:** `src/pages/FundFlow.tsx`
-
-সব মাসের fund_flow_items ফেচ করে particulars অনুযায়ী গ্রুপ করে দুটি চার্ট:
-- **আয়ের উৎস চার্ট** (received items - particulars vs amount)
-- **ব্যয়ের খাত চার্ট** (payment items - particulars vs amount)
-
-এর জন্য একটি নতুন query যোগ করা হবে যা নির্বাচিত মাসের সব items ফেচ করবে।
-
-#### ৫. প্রফেশনাল প্রিন্ট/PDF লেআউট
-**ফাইল:** `src/pages/FundFlow.tsx` — `handlePrint` ফাংশন ও `PrintableContent` কম্পোনেন্ট
-
-নতুন প্রিন্ট স্টাইল:
-```css
-/* প্রফেশনাল PDF স্টাইল */
-- A4 পেজ সাইজ (@page { size: A4; margin: 15mm 20mm; })
-- কোম্পানি হেডার: লোগো + নাম + ঠিকানা + তারিখ (দুই কলাম)
-- রঙিন সেকশন হেডার (আয়=সবুজ, ব্যয়=লাল, অ্যাডভান্স=হলুদ)
-- বর্ডার + ব্যাকগ্রাউন্ড সহ টোটাল রো
-- বড় ক্লোজিং ক্যাশ ইন হ্যান্ড বক্স
-- Checked by / Approved by সিগনেচার ব্লক
-- প্রফেশনাল ফুটার লাইন
-```
-
----
-
-### পরিবর্তিত ফাইলসমূহ
-
-| ফাইল | পরিবর্তন |
-|------|-----------|
-| `src/pages/FundFlow.tsx` | Admin-only access, ড্যাশবোর্ড সেকশন, খাত চার্ট, প্রিন্ট UI |
-| `src/pages/Index.tsx` | ফান্ড ফ্লো বাটন শুধু admin দেখবে |
-
----
-
-### ডেটা ফ্লো (অ্যাডভান্স সামারির জন্য)
-
-সমস্ত মাসের advance items একসাথে ফেচ করতে একটি আলাদা query যোগ করা হবে:
+### 1. `app_role` Enum আপডেট
+বর্তমানে enum-এ শুধু `admin` ও `employee` আছে। নতুন রোল যোগ করতে হবে:
 ```sql
-SELECT particulars, SUM(amount) as total
-FROM fund_flow_items  
-WHERE item_type = 'advance'
-GROUP BY particulars
-ORDER BY total DESC
+ALTER TYPE public.app_role ADD VALUE 'rider_incharge';
 ```
 
-এটি React Query দিয়ে ক্লায়েন্ট সাইডে করা হবে (সব items ফেচ করে জাভাস্ক্রিপ্টে গ্রুপ করা হবে)।
+### 2. `chat_messages` টেবিল তৈরি
+```sql
+CREATE TABLE public.chat_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  receiver_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  content text NOT NULL,
+  is_read boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
+```
+
+### 3. RLS Policies for `chat_messages`
+```sql
+-- Sender or receiver can read their own messages
+CREATE POLICY "Users can read own messages"
+  ON public.chat_messages FOR SELECT
+  USING (auth.uid() = sender_id OR auth.uid() = receiver_id OR has_role(auth.uid(), 'admin'));
+
+-- Authenticated users can send messages
+CREATE POLICY "Authenticated users can send messages"
+  ON public.chat_messages FOR INSERT
+  WITH CHECK (auth.uid() = sender_id);
+
+-- Only sender or receiver can mark as read
+CREATE POLICY "Users can update read status"
+  ON public.chat_messages FOR UPDATE
+  USING (auth.uid() = receiver_id);
+```
+
+### 4. Realtime Enable
+```sql
+ALTER PUBLICATION supabase_realtime ADD TABLE public.chat_messages;
+```
 
 ---
 
-### Extra Advanced Feature (বোনাস)
-- **মাসিক তুলনা কার্ড** — আগের মাসের তুলনায় এই মাসে আয়/ব্যয় কতটা পরিবর্তন হয়েছে (% পরিবর্তন সহ)
-- **Net Position indicator** — সবুজ/লাল রঙে মাসের নেট ফিনান্সিয়াল অবস্থান
+## Role & Permission Logic
+
+| ভূমিকা | কাকে মেসেজ করতে পারবে |
+|---|---|
+| `employee` | শুধু `rider_incharge` কে |
+| `rider_incharge` | যেকোনো `employee` কে |
+| `admin` | সবাইকে, সব conversation দেখতে পারবে |
+
+---
+
+## নতুন ফাইল ও কম্পোনেন্ট
+
+### `src/components/chat/ChatMessenger.tsx` (প্রধান পপ-আপ কম্পোনেন্ট)
+- ফ্লোটিং বাটন (নিচে ডানদিকে) যেখানে unread count badge দেখাবে
+- ক্লিক করলে স্লাইড-আপ পপ-আপ উইন্ডো খুলবে
+- Admin হলে সব user-এর conversation list দেখাবে
+- Rider Incharge হলে employee list দেখাবে
+- Employee হলে শুধু Rider Incharge দেখাবে
+
+### `src/components/chat/ChatWindow.tsx` (ভেতরের চ্যাট UI)
+- মেসেজ বাবল (নিজের ডানে, অন্যজনের বামে)
+- সময় timestamp
+- Read receipt (✓✓)
+- মেসেজ পাঠানোর ইনপুট
+
+### `src/hooks/useChat.ts`
+- Supabase Realtime subscription
+- Messages fetch ও send
+- Unread count tracking
+- Notification + sound trigger
+
+---
+
+## UI Design (Advanced)
+
+```text
+┌─────────────────────────────────┐
+│  💬 চ্যাট                    ✕ │
+│─────────────────────────────────│
+│  [👤 রহিম (Rider Incharge)]     │  ← conversation list
+│  [👤 করিম (Employee)]           │
+│─────────────────────────────────│
+│  ┌─────────────────────────┐   │
+│  │ করিমের সাথে চ্যাট      │   │  ← active chat
+│  │─────────────────────────│   │
+│  │        "কুরিয়ার রেডি?" │   │  ← received (left)
+│  │ "হ্যাঁ, পাঠাও"         │   │  ← sent (right, blue)
+│  │─────────────────────────│   │
+│  │ [মেসেজ লিখুন...] [→]   │   │
+│  └─────────────────────────┘   │
+└─────────────────────────────────┘
+
+       [💬 3]   ← floating button with badge
+```
+
+---
+
+## Notification System
+
+- **Realtime Subscription**: নতুন মেসেজ আসলে `chat_messages` টেবিলে `INSERT` event ধরা হবে
+- **Sound**: `AudioContext` API দিয়ে browser-native "টুং" সাউন্ড জেনারেট করা হবে (কোনো external file ছাড়া)
+- **Badge**: Floating button-এ unread count লাল badge হিসেবে দেখাবে
+- **Toast notification**: মেসেজ এলে screen-এর কোণে preview সহ toast দেখাবে
+
+---
+
+## Implementation Steps
+
+1. **Migration**: `app_role` enum-এ `rider_incharge` যোগ করো, `chat_messages` টেবিল তৈরি করো, RLS policies ও Realtime enable করো
+
+2. **`useUserRole` hook আপডেট**: `isRiderIncharge` property যোগ করো, TypeScript type আপডেট করো
+
+3. **`useChat.ts` hook তৈরি করো**: Messages fetch, send, mark as read, unread count, realtime subscription, notification sound
+
+4. **`ChatMessenger.tsx` তৈরি করো**: Floating button + slide-up popup + conversation list + role-based user filtering
+
+5. **`ChatWindow.tsx` তৈরি করো**: Message bubbles, timestamps, input field, send button
+
+6. **`Notes.tsx`-এ ChatMessenger যোগ করো**: Page-এর নিচে floating component হিসেবে mount করো
+
+7. **`UserManagement.tsx` আপডেট**: নতুন `rider_incharge` role create করার option যোগ করো
+
+---
+
+## Technical Notes
+
+- Realtime subscription: `supabase.channel('chat').on('postgres_changes', ...)` pattern ব্যবহার করা হবে
+- Sound: `AudioContext` দিয়ে 440Hz সাইন ওয়েভ টোন — কোনো audio file লাগবে না
+- Admin view: সব users-এর conversation দেখতে পারবে, কিন্তু `sender_id` বা `receiver_id` যেকোনো একটি তার হলেই শুধু RLS কাজ করবে, তাই Admin-এর জন্য special RLS clause আছে (`has_role(auth.uid(), 'admin')`)
+- Message bubble design: Tailwind CSS দিয়ে WhatsApp/iMessage-স্টাইল
+
