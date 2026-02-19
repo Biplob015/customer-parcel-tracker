@@ -138,6 +138,86 @@ export type Database = {
         }
         Relationships: []
       }
+      fund_flow_entries: {
+        Row: {
+          closing_balance: number
+          closing_cash_in_hand: number
+          created_at: string
+          created_by: string | null
+          entry_date: string
+          id: string
+          opening_balance: number
+          total_advance: number
+          total_payment: number
+          total_received: number
+          updated_at: string | null
+        }
+        Insert: {
+          closing_balance?: number
+          closing_cash_in_hand?: number
+          created_at?: string
+          created_by?: string | null
+          entry_date: string
+          id?: string
+          opening_balance?: number
+          total_advance?: number
+          total_payment?: number
+          total_received?: number
+          updated_at?: string | null
+        }
+        Update: {
+          closing_balance?: number
+          closing_cash_in_hand?: number
+          created_at?: string
+          created_by?: string | null
+          entry_date?: string
+          id?: string
+          opening_balance?: number
+          total_advance?: number
+          total_payment?: number
+          total_received?: number
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
+      fund_flow_items: {
+        Row: {
+          amount: number
+          created_at: string
+          entry_id: string
+          id: string
+          item_type: string
+          particulars: string
+          sort_order: number
+        }
+        Insert: {
+          amount?: number
+          created_at?: string
+          entry_id: string
+          id?: string
+          item_type: string
+          particulars: string
+          sort_order?: number
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          entry_id?: string
+          id?: string
+          item_type?: string
+          particulars?: string
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fund_flow_items_entry_id_fkey"
+            columns: ["entry_id"]
+            isOneToOne: false
+            referencedRelation: "fund_flow_entries"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
