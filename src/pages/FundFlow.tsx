@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer, Pencil, BarChart2, Users, LayoutDashboard, CalendarRange } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer, Pencil, BarChart2, Users, LayoutDashboard, CalendarRange, Download, Zap, Target, Activity, ChevronRight, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -73,6 +73,14 @@ const FundFlow = () => {
   const [editAdvanceItems, setEditAdvanceItems] = useState<LineItem[]>([]);
   const [entryDate, setEntryDate] = useState<Date>(new Date());
   const [openingBalance, setOpeningBalance] = useState("");
+  const [showTemplates, setShowTemplates] = useState<"received" | "payment" | "advance" | null>(null);
+
+  // Common particulars templates for quick-fill
+  const TEMPLATES = {
+    received: ["কোড সেল", "পণ্য বিক্রয়", "ডেলিভারি চার্জ", "অগ্রিম আদায়", "অন্যান্য আয়"],
+    payment: ["বেতন", "অফিস ভাড়া", "পণ্য ক্রয়", "কুরিয়ার চার্জ", "বিজ্ঞাপন", "বিদ্যুৎ বিল", "ইন্টারনেট", "অন্যান্য ব্যয়"],
+    advance: ["রহিম", "করিম", "জামাল", "সাকিব", "কর্মী অগ্রিম"],
+  };
 
   const [receivedItems, setReceivedItems] = useState<LineItem[]>([{ particulars: "", amount: 0, sort_order: 0 }]);
   const [paymentItems, setPaymentItems] = useState<LineItem[]>([{ particulars: "", amount: 0, sort_order: 0 }]);
@@ -352,6 +360,64 @@ const FundFlow = () => {
     setEntryDate(new Date());
   };
 
+  // Auto-fill opening balance from latest entry's closing cash
+  const autoFillOpeningBalance = () => {
+    const sortedEntries = [...entries].sort((a, b) => b.entry_date.localeCompare(a.entry_date));
+    const latest = sortedEntries[0];
+    if (latest) {
+      setOpeningBalance(String(Number(latest.closing_cash_in_hand)));
+      toast({ title: "✅ আগের দিনের ক্লোজিং থেকে ওপেনিং ব্যালেন্স সেট করা হয়েছে" });
+    } else {
+      toast({ title: "কোনো আগের এন্ট্রি নেই", variant: "destructive" });
+    }
+  };
+
+  // CSV Export
+  const exportCSV = () => {
+    if (entries.length === 0) {
+      toast({ title: "এক্সপোর্ট করার মতো ডাটা নেই", variant: "destructive" });
+      return;
+    }
+    const rows: string[][] = [
+      ["তারিখ", "ওপেনিং ব্যালেন্স", "মোট আয়", "মোট ব্যয়", "মোট অ্যাডভান্স", "ক্লোজিং ব্যালেন্স", "ক্লোজিং ক্যাশ ইন হ্যান্ড"],
+    ];
+    const sortedForCSV = [...entries].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
+    sortedForCSV.forEach((e) => {
+      rows.push([
+        format(new Date(e.entry_date + "T00:00:00"), "dd/MM/yyyy"),
+        String(Number(e.opening_balance).toFixed(2)),
+        String(Number(e.total_received).toFixed(2)),
+        String(Number(e.total_payment).toFixed(2)),
+        String(Number(e.total_advance).toFixed(2)),
+        String(Number(e.closing_balance).toFixed(2)),
+        String(Number(e.closing_cash_in_hand).toFixed(2)),
+      ]);
+    });
+    // Items breakdown as additional rows
+    rows.push([], ["--- আইটেম বিবরণ ---"], ["তারিখ", "ধরন", "বিবরণ", "পরিমাণ"]);
+    allMonthItems.forEach((item) => {
+      const entry = entries.find((e) => e.id === item.entry_id);
+      if (entry) {
+        rows.push([
+          format(new Date(entry.entry_date + "T00:00:00"), "dd/MM/yyyy"),
+          item.item_type === "received" ? "আয়" : item.item_type === "payment" ? "ব্যয়" : "অ্যাডভান্স",
+          item.particulars,
+          String(Number(item.amount).toFixed(2)),
+        ]);
+      }
+    });
+
+    const csvContent = "\uFEFF" + rows.map((r) => r.map((c) => `"${c}"`).join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `fund-flow-${format(filterDate, "yyyy-MM")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast({ title: "✅ CSV ডাউনলোড হয়েছে" });
+  };
+
   // Professional print with beautiful PDF layout
   const handlePrint = () => {
     if (!printRef.current || !viewEntry) return;
@@ -535,24 +601,68 @@ const FundFlow = () => {
     advance: yearlyEntries.reduce((s, e) => s + Number(e.total_advance), 0),
   };
 
-  const ItemSection = ({ title, items, type, icon }: { title: string; items: LineItem[]; type: "received" | "payment" | "advance"; icon: React.ReactNode }) => (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground">{icon} {title}</h4>
-        <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addItem(type)}><Plus className="h-3 w-3" /> যোগ করুন</Button>
-      </div>
-      {items.map((item, idx) => (
-        <div key={idx} className="flex gap-2 items-center">
-          <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateItem(type, idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
-          <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateItem(type, idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
-          {items.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeItem(type, idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
+  const ItemSection = ({ title, items, type, icon, isEdit }: { title: string; items: LineItem[]; type: "received" | "payment" | "advance"; icon: React.ReactNode; isEdit?: boolean }) => {
+    const addFn = isEdit ? addEditItem : addItem;
+    const updateFn = isEdit ? updateEditItem : updateItem;
+    const removeFn = isEdit ? removeEditItem : removeItem;
+    const total = isEdit
+      ? (type === "received" ? editTotalReceived : type === "payment" ? editTotalPayment : editTotalAdvance)
+      : (type === "received" ? totalReceived : type === "payment" ? totalPayment : totalAdvance);
+    const templateKey = type as keyof typeof TEMPLATES;
+    const activeTemplate = !isEdit && showTemplates === type;
+
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground">{icon} {title}</h4>
+          <div className="flex items-center gap-1">
+            {!isEdit && (
+              <Button size="sm" variant="ghost" className="gap-1 text-xs text-muted-foreground" onClick={() => setShowTemplates(activeTemplate ? null : type)}>
+                <Zap className="h-3 w-3" /> টেমপ্লেট
+              </Button>
+            )}
+            <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addFn(type)}><Plus className="h-3 w-3" /> যোগ করুন</Button>
+          </div>
         </div>
-      ))}
-      <div className="text-right text-sm font-bold text-foreground">
-        মোট: ৳{(type === "received" ? totalReceived : type === "payment" ? totalPayment : totalAdvance).toLocaleString("bn-BD")}
+        {/* Quick template chips */}
+        {activeTemplate && (
+          <div className="flex flex-wrap gap-1.5 p-2 rounded-lg bg-muted/30 border border-white/20">
+            {TEMPLATES[templateKey].map((tmpl) => (
+              <button
+                key={tmpl}
+                type="button"
+                className="text-xs px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-colors font-medium"
+                onClick={() => {
+                  const setter = type === "received" ? setReceivedItems : type === "payment" ? setPaymentItems : setAdvanceItems;
+                  setter((prev) => {
+                    // Fill empty slot or add new
+                    const emptyIdx = prev.findIndex((i) => !i.particulars.trim());
+                    if (emptyIdx >= 0) {
+                      return prev.map((item, i) => i === emptyIdx ? { ...item, particulars: tmpl } : item);
+                    }
+                    return [...prev, { particulars: tmpl, amount: 0, sort_order: prev.length }];
+                  });
+                  setShowTemplates(null);
+                }}
+              >
+                {tmpl}
+              </button>
+            ))}
+          </div>
+        )}
+        {items.map((item, idx) => (
+          <div key={idx} className="flex gap-2 items-center">
+            <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateFn(type, idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
+            <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateFn(type, idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
+            {items.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeFn(type, idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
+          </div>
+        ))}
+        <div className="text-right text-sm font-bold text-foreground">
+          মোট: ৳{total.toLocaleString("bn-BD")}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // Professional Printable Content
   const PrintableContent = () => {
@@ -721,6 +831,15 @@ const FundFlow = () => {
               <CalendarRange className="h-3.5 w-3.5" />
               বার্ষিক
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-2 text-xs glass border-white/30"
+              onClick={exportCSV}
+            >
+              <Download className="h-3.5 w-3.5" />
+              CSV
+            </Button>
             <ThemeToggle />
             <Button onClick={() => { resetForm(); setCreateOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg">
               <Plus className="h-4 w-4" /> নতুন এন্ট্রি
@@ -788,6 +907,66 @@ const FundFlow = () => {
                 </Card>
               ))}
             </div>
+
+            {/* Financial Ratio Cards */}
+            {monthTotalReceived > 0 && (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {/* Expense Ratio */}
+                {(() => {
+                  const expenseRatio = monthTotalReceived > 0 ? Math.round((monthTotalPayment / monthTotalReceived) * 100) : 0;
+                  const profitMargin = monthTotalReceived > 0 ? Math.round(((monthTotalReceived - monthTotalPayment) / monthTotalReceived) * 100) : 0;
+                  const avgDailyIncome = entries.length > 0 ? Math.round(monthTotalReceived / entries.length) : 0;
+                  const avgDailyExpense = entries.length > 0 ? Math.round(monthTotalPayment / entries.length) : 0;
+                  return (
+                    <>
+                      <Card className={cn("glass border", expenseRatio > 80 ? "border-destructive/30" : expenseRatio > 60 ? "border-warning/30" : "border-success/30")}>
+                        <CardContent className="p-4">
+                          <div className={cn("inline-flex p-2 rounded-xl bg-gradient-to-br mb-2", expenseRatio > 80 ? "from-destructive/20 to-destructive/10" : expenseRatio > 60 ? "from-warning/20 to-warning/10" : "from-success/20 to-success/10")}>
+                            <Activity className={cn("h-5 w-5", expenseRatio > 80 ? "text-destructive" : expenseRatio > 60 ? "text-warning" : "text-success")} />
+                          </div>
+                          <p className="text-xs text-muted-foreground">ব্যয় অনুপাত</p>
+                          <p className={cn("text-xl font-bold mt-0.5", expenseRatio > 80 ? "text-destructive" : expenseRatio > 60 ? "text-warning" : "text-success")}>{expenseRatio}%</p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">আয়ের বিপরীতে ব্যয়</p>
+                        </CardContent>
+                      </Card>
+
+                      <Card className={cn("glass border", profitMargin >= 20 ? "border-success/30" : profitMargin >= 0 ? "border-warning/30" : "border-destructive/30")}>
+                        <CardContent className="p-4">
+                          <div className={cn("inline-flex p-2 rounded-xl bg-gradient-to-br mb-2", profitMargin >= 20 ? "from-success/20 to-success/10" : profitMargin >= 0 ? "from-warning/20 to-warning/10" : "from-destructive/20 to-destructive/10")}>
+                            <Target className={cn("h-5 w-5", profitMargin >= 20 ? "text-success" : profitMargin >= 0 ? "text-warning" : "text-destructive")} />
+                          </div>
+                          <p className="text-xs text-muted-foreground">প্রফিট মার্জিন</p>
+                          <p className={cn("text-xl font-bold mt-0.5", profitMargin >= 20 ? "text-success" : profitMargin >= 0 ? "text-warning" : "text-destructive")}>{profitMargin}%</p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">নেট মার্জিন শতাংশ</p>
+                        </CardContent>
+                      </Card>
+
+                      <Card className="glass border-primary/20">
+                        <CardContent className="p-4">
+                          <div className="inline-flex p-2 rounded-xl bg-gradient-to-br from-primary/20 to-accent/20 mb-2">
+                            <TrendingUp className="h-5 w-5 text-primary" />
+                          </div>
+                          <p className="text-xs text-muted-foreground">গড় দৈনিক আয়</p>
+                          <p className="text-xl font-bold mt-0.5 text-primary">৳{fmtNum(avgDailyIncome)}</p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">প্রতি দিন গড়ে</p>
+                        </CardContent>
+                      </Card>
+
+                      <Card className="glass border-destructive/20">
+                        <CardContent className="p-4">
+                          <div className="inline-flex p-2 rounded-xl bg-gradient-to-br from-destructive/20 to-destructive/10 mb-2">
+                            <TrendingDown className="h-5 w-5 text-destructive" />
+                          </div>
+                          <p className="text-xs text-muted-foreground">গড় দৈনিক ব্যয়</p>
+                          <p className="text-xl font-bold mt-0.5 text-destructive">৳{fmtNum(avgDailyExpense)}</p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">প্রতি দিন গড়ে</p>
+                        </CardContent>
+                      </Card>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
 
             {/* Net position + advance summary */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1115,48 +1294,83 @@ const FundFlow = () => {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-3">
-            {entries.map((entry) => (
-              <Card key={entry.id} className="glass border-white/30 card-hover cursor-pointer" onClick={() => { setViewEntry(entry); setViewOpen(true); }}>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <CalendarIcon className="h-4 w-4 text-primary" />
-                      <span className="font-bold text-foreground">{format(new Date(entry.entry_date), "dd MMM yyyy")}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={(e) => { e.stopPropagation(); setViewEntry(entry); setViewOpen(true); }}>
-                        <Eye className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button size="icon" variant="ghost" className="h-7 w-7 text-primary" onClick={(e) => { e.stopPropagation(); openEditDialog(entry); }}>
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      {isAdmin && (
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(entry.id); }}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div className="text-center p-2 rounded-lg bg-success/10">
-                      <p className="text-muted-foreground">আয়</p>
-                      <p className="font-bold text-success">৳{fmtTk(Number(entry.total_received))}</p>
-                    </div>
-                    <div className="text-center p-2 rounded-lg bg-destructive/10">
-                      <p className="text-muted-foreground">ব্যয়</p>
-                      <p className="font-bold text-destructive">৳{fmtTk(Number(entry.total_payment))}</p>
-                    </div>
-                    <div className="text-center p-2 rounded-lg bg-primary/10">
-                      <p className="text-muted-foreground">ক্যাশ</p>
-                      <p className={cn("font-bold", Number(entry.closing_cash_in_hand) >= 0 ? "text-primary" : "text-destructive")}>
-                        ৳{fmtTk(Number(entry.closing_cash_in_hand))}
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+          <div className="space-y-3">
+            {/* Running Balance Header */}
+            <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+              <span className="flex items-center gap-1"><ChevronRight className="h-3 w-3" /> {format(filterDate, "MMMM yyyy")} — মোট {entries.length}টি এন্ট্রি</span>
+              <span className="flex items-center gap-1 text-primary font-medium">
+                <Activity className="h-3 w-3" /> মাসিক নেট: {netPosition >= 0 ? "+" : ""}৳{fmtNum(Math.round(netPosition))}
+              </span>
+            </div>
+            {(() => {
+              // Calculate running balance sorted ascending
+              const sortedAsc = [...entries].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
+              let runningTotal = 0;
+              const runningMap: Record<string, number> = {};
+              sortedAsc.forEach((e) => {
+                runningTotal += Number(e.total_received) - Number(e.total_payment);
+                runningMap[e.id] = runningTotal;
+              });
+              return entries.map((entry) => {
+                const runningNet = runningMap[entry.id] ?? 0;
+                const dayNet = Number(entry.total_received) - Number(entry.total_payment);
+                return (
+                  <Card key={entry.id} className="glass border-white/30 card-hover cursor-pointer" onClick={() => { setViewEntry(entry); setViewOpen(true); }}>
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <CalendarIcon className="h-4 w-4 text-primary" />
+                          <span className="font-bold text-foreground">{format(new Date(entry.entry_date), "dd MMM yyyy")}</span>
+                          {/* Day net badge */}
+                          <span className={cn(
+                            "text-[10px] font-bold px-2 py-0.5 rounded-full",
+                            dayNet >= 0 ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"
+                          )}>
+                            {dayNet >= 0 ? "+" : ""}৳{fmtNum(Math.round(dayNet))}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={(e) => { e.stopPropagation(); setViewEntry(entry); setViewOpen(true); }}>
+                            <Eye className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-primary" onClick={(e) => { e.stopPropagation(); openEditDialog(entry); }}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          {isAdmin && (
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(entry.id); }}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 text-xs">
+                        <div className="text-center p-2 rounded-lg bg-success/10">
+                          <p className="text-muted-foreground">আয়</p>
+                          <p className="font-bold text-success">৳{fmtTk(Number(entry.total_received))}</p>
+                        </div>
+                        <div className="text-center p-2 rounded-lg bg-destructive/10">
+                          <p className="text-muted-foreground">ব্যয়</p>
+                          <p className="font-bold text-destructive">৳{fmtTk(Number(entry.total_payment))}</p>
+                        </div>
+                        <div className="text-center p-2 rounded-lg bg-primary/10">
+                          <p className="text-muted-foreground">ক্যাশ</p>
+                          <p className={cn("font-bold", Number(entry.closing_cash_in_hand) >= 0 ? "text-primary" : "text-destructive")}>
+                            ৳{fmtTk(Number(entry.closing_cash_in_hand))}
+                          </p>
+                        </div>
+                        {/* Running balance */}
+                        <div className={cn("text-center p-2 rounded-lg", runningNet >= 0 ? "bg-accent/10" : "bg-warning/10")}>
+                          <p className="text-muted-foreground">চলমান নেট</p>
+                          <p className={cn("font-bold text-[11px]", runningNet >= 0 ? "text-accent-foreground" : "text-warning")}>
+                            {runningNet >= 0 ? "+" : ""}৳{fmtNum(Math.round(runningNet))}
+                          </p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              });
+            })()}
           </div>
         )}
       </main>
@@ -1185,7 +1399,18 @@ const FundFlow = () => {
                 </Popover>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-foreground">ওপেনিং ব্যালেন্স</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-foreground">ওপেনিং ব্যালেন্স</label>
+                  {entries.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-[10px] flex items-center gap-1 text-primary hover:underline font-medium"
+                      onClick={autoFillOpeningBalance}
+                    >
+                      <RefreshCw className="h-2.5 w-2.5" /> আগের ক্লোজিং থেকে নিন
+                    </button>
+                  )}
+                </div>
                 <Input type="number" placeholder="০" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} className="bg-white/50 border-white/40" />
               </div>
             </div>
@@ -1337,52 +1562,11 @@ const FundFlow = () => {
             </div>
 
             <Separator />
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><TrendingUp className="h-4 w-4 text-success" /> আয় (Received)</h4>
-                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addEditItem("received")}><Plus className="h-3 w-3" /> যোগ করুন</Button>
-              </div>
-              {editReceivedItems.map((item, idx) => (
-                <div key={idx} className="flex gap-2 items-center">
-                  <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateEditItem("received", idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
-                  <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateEditItem("received", idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
-                  {editReceivedItems.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeEditItem("received", idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
-                </div>
-              ))}
-              <div className="text-right text-sm font-bold text-foreground">মোট: ৳{editTotalReceived.toLocaleString("bn-BD")}</div>
-            </div>
-
+            <ItemSection title="আয় (Received)" items={editReceivedItems} type="received" icon={<TrendingUp className="h-4 w-4 text-success" />} isEdit />
             <Separator />
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><TrendingDown className="h-4 w-4 text-destructive" /> ব্যয় (Payment)</h4>
-                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addEditItem("payment")}><Plus className="h-3 w-3" /> যোগ করুন</Button>
-              </div>
-              {editPaymentItems.map((item, idx) => (
-                <div key={idx} className="flex gap-2 items-center">
-                  <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateEditItem("payment", idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
-                  <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateEditItem("payment", idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
-                  {editPaymentItems.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeEditItem("payment", idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
-                </div>
-              ))}
-              <div className="text-right text-sm font-bold text-foreground">মোট: ৳{editTotalPayment.toLocaleString("bn-BD")}</div>
-            </div>
-
+            <ItemSection title="ব্যয় (Payment)" items={editPaymentItems} type="payment" icon={<TrendingDown className="h-4 w-4 text-destructive" />} isEdit />
             <Separator />
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><DollarSign className="h-4 w-4 text-warning" /> অ্যাডভান্স/IOU</h4>
-                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addEditItem("advance")}><Plus className="h-3 w-3" /> যোগ করুন</Button>
-              </div>
-              {editAdvanceItems.map((item, idx) => (
-                <div key={idx} className="flex gap-2 items-center">
-                  <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateEditItem("advance", idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
-                  <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateEditItem("advance", idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
-                  {editAdvanceItems.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeEditItem("advance", idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
-                </div>
-              ))}
-              <div className="text-right text-sm font-bold text-foreground">মোট: ৳{editTotalAdvance.toLocaleString("bn-BD")}</div>
-            </div>
+            <ItemSection title="অ্যাডভান্স/IOU" items={editAdvanceItems} type="advance" icon={<DollarSign className="h-4 w-4 text-warning" />} isEdit />
 
             <Separator />
             <div className="space-y-2 p-3 rounded-xl bg-primary/5 border border-primary/20">
