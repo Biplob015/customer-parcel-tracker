@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Pencil } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -52,6 +52,7 @@ const FundFlow = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const printRef = useRef<HTMLDivElement>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [viewEntry, setViewEntry] = useState<FundFlowEntry | null>(null);
@@ -183,8 +184,48 @@ const FundFlow = () => {
     setEntryDate(new Date());
   };
 
+  const handlePrint = () => {
+    if (!printRef.current) return;
+    const printContent = printRef.current.innerHTML;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) return;
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Daily Fund Flow Statement - ${viewEntry ? format(new Date(viewEntry.entry_date), "dd/MM/yyyy") : ""}</title>
+        <style>
+          * { margin: 0; padding: 0; box-sizing: border-box; }
+          body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; color: #111; font-size: 13px; }
+          .header { text-align: center; margin-bottom: 15px; border-bottom: 2px solid #333; padding-bottom: 10px; }
+          .header h1 { font-size: 18px; font-weight: bold; }
+          .header .date { text-align: right; font-size: 13px; margin-top: 5px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+          th, td { border: 1px solid #999; padding: 5px 8px; text-align: left; font-size: 12px; }
+          th { background: #f0f0f0; font-weight: bold; }
+          .amount { text-align: right; }
+          .total-row { font-weight: bold; background: #f5f5f5; }
+          .section-header { font-weight: bold; background: #e8e8e8; }
+          .closing-row { font-weight: bold; font-size: 13px; }
+          .negative { color: #d32f2f; }
+          .footer { margin-top: 40px; display: flex; justify-content: space-between; font-size: 12px; }
+          .footer div { text-align: center; min-width: 120px; }
+          .footer .line { border-top: 1px solid #333; margin-top: 30px; padding-top: 5px; }
+          @media print { body { padding: 10px; } }
+        </style>
+      </head>
+      <body>${printContent}</body>
+      </html>
+    `);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => printWindow.print(), 300);
+  };
+
   if (authLoading) return <div className="min-h-screen mesh-bg flex items-center justify-center"><p className="text-muted-foreground">লোড হচ্ছে...</p></div>;
   if (!user) return null;
+
+  const fmtTk = (v: number) => v.toLocaleString("bn-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const ItemSection = ({ title, items, type, icon }: { title: string; items: LineItem[]; type: "received" | "payment" | "advance"; icon: React.ReactNode }) => (
     <div className="space-y-2">
@@ -204,6 +245,61 @@ const FundFlow = () => {
       </div>
     </div>
   );
+
+  // Printable content matching Excel layout
+  const PrintableContent = () => {
+    if (!viewEntry) return null;
+    const received = viewItems.filter((i) => i.item_type === "received");
+    const payments = viewItems.filter((i) => i.item_type === "payment");
+    const advances = viewItems.filter((i) => i.item_type === "advance");
+    const ob = Number(viewEntry.opening_balance);
+    const totalRcv = Number(viewEntry.total_received);
+    const totalPay = Number(viewEntry.total_payment);
+    const totalAdv = Number(viewEntry.total_advance);
+    const closBal = Number(viewEntry.closing_balance);
+    const closCash = Number(viewEntry.closing_cash_in_hand);
+
+    return (
+      <div ref={printRef}>
+        <div className="header">
+          <h1>Quick-shopbd.com</h1>
+          <div className="date">Date:{format(new Date(viewEntry.entry_date), "dd/MM/yyyy")}</div>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Particulars</th><th className="amount" style={{ width: "130px" }}>Amount (Tk.)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Opening Balance</strong></td><td className={`amount ${ob < 0 ? "negative" : ""}`}>{ob.toFixed(2)}</td></tr>
+            <tr className="section-header"><td colSpan={2}>Received:</td></tr>
+            {received.map((item, i) => (
+              <tr key={i}><td style={{ paddingLeft: "20px" }}>{item.particulars}</td><td className="amount">{Number(item.amount).toFixed(2)}</td></tr>
+            ))}
+            <tr className="total-row"><td>Total Receiving</td><td className="amount">{totalRcv.toFixed(2)}</td></tr>
+            <tr className="total-row"><td><strong>Total Cash (Opening+Total Receiving)</strong></td><td className={`amount ${(ob + totalRcv) < 0 ? "negative" : ""}`}><strong>{(ob + totalRcv).toFixed(2)}</strong></td></tr>
+            <tr className="section-header"><td colSpan={2}>Payment :</td></tr>
+            {payments.map((item, i) => (
+              <tr key={i}><td style={{ paddingLeft: "20px" }}>{item.particulars}</td><td className="amount">{Number(item.amount).toFixed(2)}</td></tr>
+            ))}
+            <tr className="total-row"><td>Total Payment</td><td className="amount">{totalPay.toFixed(2)}</td></tr>
+            <tr className="closing-row"><td><strong>Closing Balance</strong></td><td className={`amount ${closBal < 0 ? "negative" : ""}`}><strong>{closBal.toFixed(2)}</strong></td></tr>
+            <tr><td colSpan={2}>&nbsp;</td></tr>
+            <tr className="section-header"><td colSpan={2}>Advance/IOU</td></tr>
+            {advances.map((item, i) => (
+              <tr key={i}><td style={{ paddingLeft: "20px" }}>{item.particulars}</td><td className="amount">{Number(item.amount).toFixed(2)}</td></tr>
+            ))}
+            <tr className="total-row"><td>Total Advance/IOU</td><td className="amount">{totalAdv.toFixed(2)}</td></tr>
+            <tr><td colSpan={2}>&nbsp;</td></tr>
+            <tr className="closing-row"><td><strong>Closing Cash in Hand :</strong></td><td className={`amount ${closCash < 0 ? "negative" : ""}`}><strong>{closCash.toFixed(2)}</strong></td></tr>
+          </tbody>
+        </table>
+        <div className="footer">
+          <div><div className="line">Checked by</div></div>
+          <div><div className="line">Approved by</div></div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen mesh-bg">
@@ -267,7 +363,7 @@ const FundFlow = () => {
               <Card key={i} className="glass border-white/30">
                 <CardContent className="p-3 text-center">
                   <div className={cn("flex items-center justify-center gap-1 text-xs mb-1", stat.color)}>{stat.icon} {stat.label}</div>
-                  <p className={cn("text-lg font-bold", stat.color)}>৳{Number(stat.value).toLocaleString("bn-BD")}</p>
+                  <p className={cn("text-lg font-bold", stat.color)}>৳{fmtTk(Number(stat.value))}</p>
                 </CardContent>
               </Card>
             ))}
@@ -308,16 +404,16 @@ const FundFlow = () => {
                   <div className="grid grid-cols-3 gap-2 text-xs">
                     <div className="text-center p-2 rounded-lg bg-success/10">
                       <p className="text-muted-foreground">আয়</p>
-                      <p className="font-bold text-success">৳{Number(entry.total_received).toLocaleString("bn-BD")}</p>
+                      <p className="font-bold text-success">৳{fmtTk(Number(entry.total_received))}</p>
                     </div>
                     <div className="text-center p-2 rounded-lg bg-destructive/10">
                       <p className="text-muted-foreground">ব্যয়</p>
-                      <p className="font-bold text-destructive">৳{Number(entry.total_payment).toLocaleString("bn-BD")}</p>
+                      <p className="font-bold text-destructive">৳{fmtTk(Number(entry.total_payment))}</p>
                     </div>
                     <div className="text-center p-2 rounded-lg bg-primary/10">
                       <p className="text-muted-foreground">ক্যাশ</p>
                       <p className={cn("font-bold", Number(entry.closing_cash_in_hand) >= 0 ? "text-primary" : "text-destructive")}>
-                        ৳{Number(entry.closing_cash_in_hand).toLocaleString("bn-BD")}
+                        ৳{fmtTk(Number(entry.closing_cash_in_hand))}
                       </p>
                     </div>
                   </div>
@@ -336,7 +432,6 @@ const FundFlow = () => {
             <DialogDescription>দৈনিক আয়-ব্যয়ের হিসাব যোগ করুন</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            {/* Date & Opening Balance */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-foreground">তারিখ</label>
@@ -366,15 +461,14 @@ const FundFlow = () => {
             <ItemSection title="অ্যাডভান্স/IOU" items={advanceItems} type="advance" icon={<DollarSign className="h-4 w-4 text-warning" />} />
 
             <Separator />
-            {/* Calculated Summary */}
             <div className="space-y-2 p-3 rounded-xl bg-primary/5 border border-primary/20">
-              <div className="flex justify-between text-sm"><span className="text-muted-foreground">মোট ক্যাশ (ওপেনিং + আয়)</span><span className="font-bold text-foreground">৳{totalCash.toLocaleString("bn-BD")}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-muted-foreground">ক্লোজিং ব্যালেন্স</span><span className="font-bold text-foreground">৳{closingBalance.toLocaleString("bn-BD")}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-muted-foreground">অ্যাডভান্স/IOU</span><span className="font-bold text-warning">৳{totalAdvance.toLocaleString("bn-BD")}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">মোট ক্যাশ (ওপেনিং + আয়)</span><span className="font-bold text-foreground">৳{fmtTk(totalCash)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">ক্লোজিং ব্যালেন্স</span><span className="font-bold text-foreground">৳{fmtTk(closingBalance)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">অ্যাডভান্স/IOU</span><span className="font-bold text-warning">৳{fmtTk(totalAdvance)}</span></div>
               <Separator />
               <div className="flex justify-between text-sm font-bold">
                 <span>ক্লোজিং ক্যাশ ইন হ্যান্ড</span>
-                <span className={cn(closingCashInHand >= 0 ? "text-success" : "text-destructive")}>৳{closingCashInHand.toLocaleString("bn-BD")}</span>
+                <span className={cn(closingCashInHand >= 0 ? "text-success" : "text-destructive")}>৳{fmtTk(closingCashInHand)}</span>
               </div>
             </div>
           </div>
@@ -387,73 +481,75 @@ const FundFlow = () => {
         </DialogContent>
       </Dialog>
 
-      {/* View Dialog */}
+      {/* View Dialog with Print */}
       <Dialog open={viewOpen} onOpenChange={setViewOpen}>
         <DialogContent className="glass-strong max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-foreground">ফান্ড ফ্লো বিবরণ — {viewEntry && format(new Date(viewEntry.entry_date), "dd MMM yyyy")}</DialogTitle>
+            <div className="flex items-center justify-between">
+              <DialogTitle className="text-foreground">ফান্ড ফ্লো — {viewEntry && format(new Date(viewEntry.entry_date), "dd MMM yyyy")}</DialogTitle>
+              <Button size="sm" variant="outline" className="gap-2" onClick={handlePrint}>
+                <Printer className="h-4 w-4" /> প্রিন্ট / PDF
+              </Button>
+            </div>
           </DialogHeader>
           {viewEntry && (
             <div className="space-y-4">
               <div className="flex justify-between p-2 rounded-lg bg-muted/50">
                 <span className="text-sm text-muted-foreground">ওপেনিং ব্যালেন্স</span>
-                <span className="font-bold text-foreground">৳{Number(viewEntry.opening_balance).toLocaleString("bn-BD")}</span>
+                <span className={cn("font-bold text-foreground", Number(viewEntry.opening_balance) < 0 && "text-destructive")}>৳{fmtTk(Number(viewEntry.opening_balance))}</span>
               </div>
 
-              {/* Received items */}
               {viewItems.filter((i) => i.item_type === "received").length > 0 && (
                 <div className="space-y-1">
                   <h4 className="text-sm font-semibold flex items-center gap-2 text-success"><TrendingUp className="h-4 w-4" /> আয় (Received)</h4>
                   {viewItems.filter((i) => i.item_type === "received").map((item) => (
                     <div key={item.id} className="flex justify-between text-sm pl-6">
                       <span className="text-muted-foreground">{item.particulars}</span>
-                      <span className="text-foreground">৳{Number(item.amount).toLocaleString("bn-BD")}</span>
+                      <span className="text-foreground">৳{fmtTk(Number(item.amount))}</span>
                     </div>
                   ))}
                   <div className="flex justify-between text-sm font-bold pl-6 border-t border-white/20 pt-1">
-                    <span>মোট আয়</span><span className="text-success">৳{Number(viewEntry.total_received).toLocaleString("bn-BD")}</span>
+                    <span>মোট আয়</span><span className="text-success">৳{fmtTk(Number(viewEntry.total_received))}</span>
                   </div>
                 </div>
               )}
 
               <div className="flex justify-between p-2 rounded-lg bg-primary/10">
                 <span className="text-sm font-semibold">মোট ক্যাশ</span>
-                <span className="font-bold text-primary">৳{(Number(viewEntry.opening_balance) + Number(viewEntry.total_received)).toLocaleString("bn-BD")}</span>
+                <span className="font-bold text-primary">৳{fmtTk(Number(viewEntry.opening_balance) + Number(viewEntry.total_received))}</span>
               </div>
 
-              {/* Payment items */}
               {viewItems.filter((i) => i.item_type === "payment").length > 0 && (
                 <div className="space-y-1">
                   <h4 className="text-sm font-semibold flex items-center gap-2 text-destructive"><TrendingDown className="h-4 w-4" /> ব্যয় (Payment)</h4>
                   {viewItems.filter((i) => i.item_type === "payment").map((item) => (
                     <div key={item.id} className="flex justify-between text-sm pl-6">
                       <span className="text-muted-foreground">{item.particulars}</span>
-                      <span className="text-foreground">৳{Number(item.amount).toLocaleString("bn-BD")}</span>
+                      <span className="text-foreground">৳{fmtTk(Number(item.amount))}</span>
                     </div>
                   ))}
                   <div className="flex justify-between text-sm font-bold pl-6 border-t border-white/20 pt-1">
-                    <span>মোট ব্যয়</span><span className="text-destructive">৳{Number(viewEntry.total_payment).toLocaleString("bn-BD")}</span>
+                    <span>মোট ব্যয়</span><span className="text-destructive">৳{fmtTk(Number(viewEntry.total_payment))}</span>
                   </div>
                 </div>
               )}
 
               <div className="flex justify-between p-2 rounded-lg bg-muted/50">
                 <span className="text-sm font-semibold">ক্লোজিং ব্যালেন্স</span>
-                <span className="font-bold">৳{Number(viewEntry.closing_balance).toLocaleString("bn-BD")}</span>
+                <span className={cn("font-bold", Number(viewEntry.closing_balance) < 0 ? "text-destructive" : "text-foreground")}>৳{fmtTk(Number(viewEntry.closing_balance))}</span>
               </div>
 
-              {/* Advance items */}
               {viewItems.filter((i) => i.item_type === "advance").length > 0 && (
                 <div className="space-y-1">
                   <h4 className="text-sm font-semibold flex items-center gap-2 text-warning"><DollarSign className="h-4 w-4" /> অ্যাডভান্স/IOU</h4>
                   {viewItems.filter((i) => i.item_type === "advance").map((item) => (
                     <div key={item.id} className="flex justify-between text-sm pl-6">
                       <span className="text-muted-foreground">{item.particulars}</span>
-                      <span className="text-foreground">৳{Number(item.amount).toLocaleString("bn-BD")}</span>
+                      <span className="text-foreground">৳{fmtTk(Number(item.amount))}</span>
                     </div>
                   ))}
                   <div className="flex justify-between text-sm font-bold pl-6 border-t border-white/20 pt-1">
-                    <span>মোট অ্যাডভান্স</span><span className="text-warning">৳{Number(viewEntry.total_advance).toLocaleString("bn-BD")}</span>
+                    <span>মোট অ্যাডভান্স</span><span className="text-warning">৳{fmtTk(Number(viewEntry.total_advance))}</span>
                   </div>
                 </div>
               )}
@@ -461,11 +557,16 @@ const FundFlow = () => {
               <div className={cn("flex justify-between p-3 rounded-xl border font-bold", Number(viewEntry.closing_cash_in_hand) >= 0 ? "bg-success/10 border-success/20" : "bg-destructive/10 border-destructive/20")}>
                 <span>ক্লোজিং ক্যাশ ইন হ্যান্ড</span>
                 <span className={cn(Number(viewEntry.closing_cash_in_hand) >= 0 ? "text-success" : "text-destructive")}>
-                  ৳{Number(viewEntry.closing_cash_in_hand).toLocaleString("bn-BD")}
+                  ৳{fmtTk(Number(viewEntry.closing_cash_in_hand))}
                 </span>
               </div>
             </div>
           )}
+
+          {/* Hidden printable content */}
+          <div className="hidden">
+            <PrintableContent />
+          </div>
         </DialogContent>
       </Dialog>
     </div>
