@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone, PackageSearch } from "lucide-react";
+import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone, PackageSearch, Wallet } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -183,6 +183,14 @@ const Index = () => {
                   <PackageSearch className="h-3.5 w-3.5 text-primary" />
                 </div>
                 কুরিয়ার নোট
+              </Button>
+            </Link>
+            <Link to={user ? "/fund-flow" : "/auth"}>
+              <Button variant="outline" size="sm" className="gap-2 glass border-primary/20 hover:border-primary/40 transition-all group">
+                <div className="relative p-1 rounded-lg bg-gradient-to-br from-primary/20 to-accent/20 group-hover:from-primary/30 group-hover:to-accent/30 transition-all">
+                  <Wallet className="h-3.5 w-3.5 text-primary" />
+                </div>
+                ফান্ড ফ্লো
               </Button>
             </Link>
             <ThemeToggle />
