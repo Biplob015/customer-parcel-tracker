@@ -418,6 +418,213 @@ const FundFlow = () => {
     toast({ title: "✅ CSV ডাউনলোড হয়েছে" });
   };
 
+  // Monthly PDF Report — all entries for the selected month
+  const exportMonthlyPDF = () => {
+    if (entries.length === 0) {
+      toast({ title: "কোনো এন্ট্রি নেই", variant: "destructive" });
+      return;
+    }
+
+    const monthLabel = format(filterDate, "MMMM yyyy");
+    const printedAt = format(new Date(), "dd/MM/yyyy HH:mm");
+    const sortedEntries = [...entries].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
+
+    const monthlyTotalReceived = sortedEntries.reduce((s, e) => s + Number(e.total_received), 0);
+    const monthlyTotalPayment = sortedEntries.reduce((s, e) => s + Number(e.total_payment), 0);
+    const monthlyTotalAdvance = sortedEntries.reduce((s, e) => s + Number(e.total_advance), 0);
+    const lastEntry = sortedEntries[sortedEntries.length - 1];
+
+    // Build entry rows HTML
+    let entryRowsHtml = "";
+    sortedEntries.forEach((entry, eIdx) => {
+      const entryItems = allMonthItems.filter((i) => i.entry_id === entry.id);
+      const received = entryItems.filter((i) => i.item_type === "received");
+      const payments = entryItems.filter((i) => i.item_type === "payment");
+      const advances = entryItems.filter((i) => i.item_type === "advance");
+      const entryDate = format(new Date(entry.entry_date + "T00:00:00"), "dd/MM/yyyy");
+      const net = Number(entry.total_received) - Number(entry.total_payment);
+      const netColor = net >= 0 ? "#15803d" : "#dc2626";
+      const netSign = net >= 0 ? "+" : "";
+
+      entryRowsHtml += `
+        <div class="entry-block ${eIdx > 0 ? "page-break-before" : ""}">
+          <div class="entry-header">
+            <div class="entry-date-badge">${entryDate}</div>
+            <div class="entry-net" style="color:${netColor}">নেট: ${netSign}৳${net.toFixed(2)}</div>
+          </div>
+          <table>
+            <thead><tr class="th-row"><th style="text-align:left">বিবরণ</th><th style="text-align:right;width:140px">পরিমাণ (৳)</th></tr></thead>
+            <tbody>
+              <tr class="opening-row"><td><strong>ওপেনিং ব্যালেন্স</strong></td><td class="amount"><strong>${Number(entry.opening_balance).toFixed(2)}</strong></td></tr>
+              ${received.length > 0 ? `<tr class="section-received"><td colspan="2">▶ আয় (Received)</td></tr>` : ""}
+              ${received.map((i) => `<tr class="item-row"><td>${i.particulars}</td><td class="amount">${Number(i.amount).toFixed(2)}</td></tr>`).join("")}
+              ${received.length > 0 ? `<tr class="total-row"><td>মোট আয়</td><td class="amount" style="color:#15803d">${Number(entry.total_received).toFixed(2)}</td></tr>` : ""}
+              <tr class="subtotal-row"><td><strong>মোট ক্যাশ</strong></td><td class="amount"><strong>${(Number(entry.opening_balance) + Number(entry.total_received)).toFixed(2)}</strong></td></tr>
+              <tr class="spacer"><td colspan="2"></td></tr>
+              ${payments.length > 0 ? `<tr class="section-payment"><td colspan="2">▶ ব্যয় (Payment)</td></tr>` : ""}
+              ${payments.map((i) => `<tr class="item-row"><td>${i.particulars}</td><td class="amount">${Number(i.amount).toFixed(2)}</td></tr>`).join("")}
+              ${payments.length > 0 ? `<tr class="total-row"><td>মোট ব্যয়</td><td class="amount" style="color:#be123c">${Number(entry.total_payment).toFixed(2)}</td></tr>` : ""}
+              <tr class="subtotal-row"><td><strong>ক্লোজিং ব্যালেন্স</strong></td><td class="amount ${Number(entry.closing_balance) < 0 ? "negative" : ""}"><strong>${Number(entry.closing_balance).toFixed(2)}</strong></td></tr>
+              <tr class="spacer"><td colspan="2"></td></tr>
+              ${advances.length > 0 ? `<tr class="section-advance"><td colspan="2">▶ অ্যাডভান্স / IOU</td></tr>` : ""}
+              ${advances.map((i) => `<tr class="item-row"><td>${i.particulars}</td><td class="amount">${Number(i.amount).toFixed(2)}</td></tr>`).join("")}
+              ${advances.length > 0 ? `<tr class="total-row"><td>মোট অ্যাডভান্স</td><td class="amount" style="color:#b45309">${Number(entry.total_advance).toFixed(2)}</td></tr>` : ""}
+            </tbody>
+          </table>
+          <div class="closing-box">
+            <div class="closing-box-label">💵 ক্লোজিং ক্যাশ ইন হ্যান্ড</div>
+            <div class="closing-box-value ${Number(entry.closing_cash_in_hand) < 0 ? "negative" : ""}">৳ ${Number(entry.closing_cash_in_hand).toFixed(2)}</div>
+          </div>
+        </div>
+      `;
+    });
+
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { toast({ title: "পপআপ ব্লক করা আছে", variant: "destructive" }); return; }
+
+    printWindow.document.write(`<!DOCTYPE html><html><head>
+      <title>মাসিক ফান্ড ফ্লো রিপোর্ট — ${monthLabel}</title>
+      <style>
+        @page { size: A4; margin: 12mm 16mm; }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:'Segoe UI',Arial,sans-serif; color:#1a1a2e; font-size:12px; background:#fff; }
+
+        /* Header */
+        .pdf-header { display:flex; align-items:center; justify-content:space-between; padding-bottom:12px; border-bottom:3px solid #4f46e5; margin-bottom:16px; }
+        .pdf-logo { width:44px; height:44px; object-fit:contain; }
+        .pdf-company-name { font-size:18px; font-weight:800; color:#4f46e5; }
+        .pdf-company-sub { font-size:10px; color:#6b7280; margin-top:2px; }
+        .pdf-title { font-size:14px; font-weight:700; color:#1a1a2e; }
+        .pdf-date { font-size:10px; color:#6b7280; margin-top:2px; }
+        .pdf-badge { display:inline-block; background:#4f46e5; color:#fff; font-size:10px; font-weight:600; padding:2px 10px; border-radius:20px; margin-top:4px; }
+
+        /* Monthly Summary Box */
+        .monthly-summary { background:linear-gradient(135deg,#eef2ff,#f5f3ff); border:2px solid #4f46e5; border-radius:10px; padding:14px 18px; margin-bottom:20px; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; text-align:center; }
+        .sum-item-label { font-size:10px; color:#6b7280; margin-bottom:4px; }
+        .sum-item-value { font-size:16px; font-weight:800; }
+        .sum-received { color:#15803d; }
+        .sum-payment { color:#be123c; }
+        .sum-advance { color:#b45309; }
+        .sum-cash { color:#4f46e5; }
+
+        /* Entry block */
+        .entry-block { margin-bottom:24px; }
+        .entry-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+        .entry-date-badge { background:#4f46e5; color:#fff; font-size:11px; font-weight:700; padding:3px 12px; border-radius:20px; }
+        .entry-net { font-size:12px; font-weight:700; }
+        .page-break-before { page-break-before:auto; }
+
+        /* Table */
+        table { width:100%; border-collapse:collapse; margin-bottom:10px; }
+        th { padding:7px 10px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; }
+        td { padding:5px 10px; font-size:11px; border-bottom:1px solid #f0f0f0; }
+        .amount { text-align:right; font-variant-numeric:tabular-nums; }
+        .th-row { background:#f1f0ff; }
+        .th-row th:first-child { border-radius:6px 0 0 6px; }
+        .th-row th:last-child { border-radius:0 6px 6px 0; }
+        .section-received { background:#f0fdf4; }
+        .section-received td { font-weight:700; color:#15803d; padding:6px 10px; }
+        .section-payment { background:#fff1f2; }
+        .section-payment td { font-weight:700; color:#be123c; padding:6px 10px; }
+        .section-advance { background:#fffbeb; }
+        .section-advance td { font-weight:700; color:#b45309; padding:6px 10px; }
+        .item-row td { color:#374151; }
+        .item-row td:first-child { padding-left:22px; color:#4b5563; }
+        .total-row { background:#f9fafb; }
+        .total-row td { font-weight:700; }
+        .subtotal-row { background:#eef2ff; }
+        .subtotal-row td { font-weight:700; color:#4f46e5; }
+        .opening-row td { font-weight:600; color:#374151; }
+        .negative { color:#dc2626 !important; }
+        .spacer td { padding:3px; border-bottom:none; }
+
+        /* Closing box */
+        .closing-box { border:2px solid #4f46e5; border-radius:8px; padding:10px 16px; margin:10px 0; background:linear-gradient(135deg,#eef2ff,#f5f3ff); display:flex; justify-content:space-between; align-items:center; }
+        .closing-box-label { font-size:12px; font-weight:700; color:#3730a3; }
+        .closing-box-value { font-size:18px; font-weight:800; color:#4f46e5; }
+        .closing-box-value.negative { color:#dc2626; }
+
+        /* Summary footer */
+        .monthly-final { border-top:3px solid #4f46e5; margin-top:24px; padding-top:16px; }
+        .monthly-final-title { font-size:14px; font-weight:800; color:#4f46e5; margin-bottom:12px; }
+        .monthly-final-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:16px; }
+        .mf-item { background:#f9fafb; border-radius:8px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; }
+        .mf-label { font-size:11px; color:#6b7280; }
+        .mf-value { font-size:14px; font-weight:800; }
+
+        /* Signature */
+        .signature-block { display:flex; justify-content:space-between; margin-top:24px; padding-top:10px; border-top:1px dashed #d1d5db; }
+        .signature-item { text-align:center; width:28%; }
+        .signature-line { border-top:1px solid #6b7280; padding-top:6px; font-size:10px; color:#6b7280; margin-top:40px; }
+        .pdf-footer { text-align:center; color:#9ca3af; font-size:9px; margin-top:16px; border-top:1px solid #f0f0f0; padding-top:8px; }
+      </style>
+    </head><body>
+      <!-- Report Header -->
+      <div class="pdf-header">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="pdf-company-name">Quick-Shop</div>
+          <div class="pdf-company-sub">Fund Flow Management System</div>
+        </div>
+        <div style="text-align:right">
+          <div class="pdf-title">মাসিক ফান্ড ফ্লো রিপোর্ট</div>
+          <div class="pdf-date">মাস: ${monthLabel}</div>
+          <div class="pdf-date">মুদ্রণ: ${printedAt}</div>
+          <span class="pdf-badge">Monthly Report · ${sortedEntries.length} দিন</span>
+        </div>
+      </div>
+
+      <!-- Monthly Summary -->
+      <div class="monthly-summary">
+        <div>
+          <div class="sum-item-label">মোট আয়</div>
+          <div class="sum-item-value sum-received">৳${monthlyTotalReceived.toFixed(2)}</div>
+        </div>
+        <div>
+          <div class="sum-item-label">মোট ব্যয়</div>
+          <div class="sum-item-value sum-payment">৳${monthlyTotalPayment.toFixed(2)}</div>
+        </div>
+        <div>
+          <div class="sum-item-label">মোট অ্যাডভান্স</div>
+          <div class="sum-item-value sum-advance">৳${monthlyTotalAdvance.toFixed(2)}</div>
+        </div>
+        <div>
+          <div class="sum-item-label">মাসিক নেট মুনাফা</div>
+          <div class="sum-item-value sum-cash">৳${(monthlyTotalReceived - monthlyTotalPayment).toFixed(2)}</div>
+        </div>
+      </div>
+
+      <!-- All Entries -->
+      ${entryRowsHtml}
+
+      <!-- Monthly Final Summary -->
+      <div class="monthly-final">
+        <div class="monthly-final-title">📊 মাসিক চূড়ান্ত সারসংক্ষেপ</div>
+        <div class="monthly-final-grid">
+          <div class="mf-item"><span class="mf-label">মোট আয়</span><span class="mf-value" style="color:#15803d">৳${monthlyTotalReceived.toFixed(2)}</span></div>
+          <div class="mf-item"><span class="mf-label">মোট ব্যয়</span><span class="mf-value" style="color:#be123c">৳${monthlyTotalPayment.toFixed(2)}</span></div>
+          <div class="mf-item"><span class="mf-label">মোট অ্যাডভান্স/IOU</span><span class="mf-value" style="color:#b45309">৳${monthlyTotalAdvance.toFixed(2)}</span></div>
+          <div class="mf-item"><span class="mf-label">নেট মুনাফা</span><span class="mf-value" style="color:#4f46e5">৳${(monthlyTotalReceived - monthlyTotalPayment).toFixed(2)}</span></div>
+        </div>
+        ${lastEntry ? `<div class="closing-box"><div class="closing-box-label">💵 মাসিক ক্লোজিং ক্যাশ ইন হ্যান্ড</div><div class="closing-box-value ${Number(lastEntry.closing_cash_in_hand) < 0 ? "negative" : ""}">৳ ${Number(lastEntry.closing_cash_in_hand).toFixed(2)}</div></div>` : ""}
+      </div>
+
+      <!-- Signatures -->
+      <div class="signature-block">
+        <div class="signature-item"><div class="signature-line">Checked by</div></div>
+        <div class="signature-item"><div class="signature-line">Prepared by</div></div>
+        <div class="signature-item"><div class="signature-line">Approved by</div></div>
+      </div>
+
+      <div class="pdf-footer">Quick-shopbd.com Fund Flow System · মাসিক রিপোর্ট · ${monthLabel} · মুদ্রণ: ${printedAt}</div>
+    </body></html>`);
+
+    printWindow.document.close();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 400);
+  };
+
   // Professional print with beautiful PDF layout
   const handlePrint = () => {
     if (!printRef.current || !viewEntry) return;
@@ -839,6 +1046,15 @@ const FundFlow = () => {
             >
               <Download className="h-3.5 w-3.5" />
               CSV
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-2 text-xs glass border-destructive/30 text-destructive hover:bg-destructive/10"
+              onClick={exportMonthlyPDF}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              মাসিক PDF
             </Button>
             <ThemeToggle />
             <Button onClick={() => { resetForm(); setCreateOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg">
