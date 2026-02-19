@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer, Pencil } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer, Pencil, BarChart2, Users, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +17,10 @@ import logo from "@/assets/logo.png";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserRole } from "@/hooks/useUserRole";
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
+import {
+  ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  BarChart, Bar, Cell,
+} from "recharts";
 
 interface LineItem {
   id?: string;
@@ -49,12 +52,13 @@ interface FundFlowItem {
 
 const FundFlow = () => {
   const { user, loading: authLoading } = useAuth();
-  const { isAdmin } = useUserRole(user?.id);
+  const { isAdmin, isLoading: roleLoading } = useUserRole(user?.id);
   const navigate = useNavigate();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const printRef = useRef<HTMLDivElement>(null);
 
+  const [showDashboard, setShowDashboard] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [viewEntry, setViewEntry] = useState<FundFlowEntry | null>(null);
   const [viewOpen, setViewOpen] = useState(false);
@@ -74,9 +78,12 @@ const FundFlow = () => {
 
   const [filterDate, setFilterDate] = useState<Date>(new Date());
 
+  // Admin-only access
   useEffect(() => {
-    if (!authLoading && !user) navigate("/auth");
-  }, [authLoading, user, navigate]);
+    if (authLoading || roleLoading) return;
+    if (!user) { navigate("/auth"); return; }
+    if (!isAdmin) { navigate("/notes"); return; }
+  }, [authLoading, roleLoading, user, isAdmin, navigate]);
 
   // Fetch entries for selected month
   const { data: entries = [], isLoading } = useQuery({
@@ -93,7 +100,23 @@ const FundFlow = () => {
       if (error) throw error;
       return data as FundFlowEntry[];
     },
-    enabled: !!user,
+    enabled: !!user && isAdmin,
+  });
+
+  // Fetch ALL items for dashboard (advance summary + sector charts)
+  const { data: allMonthItems = [] } = useQuery({
+    queryKey: ["fund-flow-all-items", format(filterDate, "yyyy-MM")],
+    queryFn: async () => {
+      if (entries.length === 0) return [];
+      const entryIds = entries.map((e) => e.id);
+      const { data, error } = await supabase
+        .from("fund_flow_items")
+        .select("*")
+        .in("entry_id", entryIds);
+      if (error) throw error;
+      return data as FundFlowItem[];
+    },
+    enabled: !!user && isAdmin && entries.length > 0,
   });
 
   // Fetch items for viewed entry
@@ -224,6 +247,7 @@ const FundFlow = () => {
     onSuccess: () => {
       toast({ title: "✅ ফান্ড ফ্লো সেভ হয়েছে" });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-entries"] });
+      queryClient.invalidateQueries({ queryKey: ["fund-flow-all-items"] });
       resetForm();
       setCreateOpen(false);
     },
@@ -238,6 +262,7 @@ const FundFlow = () => {
     onSuccess: () => {
       toast({ title: "✅ ডিলিট হয়েছে" });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-entries"] });
+      queryClient.invalidateQueries({ queryKey: ["fund-flow-all-items"] });
     },
   });
 
@@ -259,7 +284,6 @@ const FundFlow = () => {
         .eq("id", editEntry.id);
       if (entryError) throw entryError;
 
-      // Delete all existing items then re-insert
       const { error: deleteErr } = await supabase.from("fund_flow_items").delete().eq("entry_id", editEntry.id);
       if (deleteErr) throw deleteErr;
 
@@ -278,6 +302,7 @@ const FundFlow = () => {
       queryClient.invalidateQueries({ queryKey: ["fund-flow-entries"] });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-items"] });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-items-edit"] });
+      queryClient.invalidateQueries({ queryKey: ["fund-flow-all-items"] });
       setEditOpen(false);
       setEditEntry(null);
     },
@@ -292,8 +317,9 @@ const FundFlow = () => {
     setEntryDate(new Date());
   };
 
+  // Professional print with beautiful PDF layout
   const handlePrint = () => {
-    if (!printRef.current) return;
+    if (!printRef.current || !viewEntry) return;
     const printContent = printRef.current.innerHTML;
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
@@ -301,25 +327,68 @@ const FundFlow = () => {
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Daily Fund Flow Statement - ${viewEntry ? format(new Date(viewEntry.entry_date), "dd/MM/yyyy") : ""}</title>
+        <title>Daily Fund Flow — ${format(new Date(viewEntry.entry_date + "T00:00:00"), "dd MMMM yyyy")}</title>
         <style>
+          @page { size: A4; margin: 15mm 20mm; }
           * { margin: 0; padding: 0; box-sizing: border-box; }
-          body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; color: #111; font-size: 13px; }
-          .header { text-align: center; margin-bottom: 15px; border-bottom: 2px solid #333; padding-bottom: 10px; }
-          .header h1 { font-size: 18px; font-weight: bold; }
-          .header .date { text-align: right; font-size: 13px; margin-top: 5px; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-          th, td { border: 1px solid #999; padding: 5px 8px; text-align: left; font-size: 12px; }
-          th { background: #f0f0f0; font-weight: bold; }
-          .amount { text-align: right; }
-          .total-row { font-weight: bold; background: #f5f5f5; }
-          .section-header { font-weight: bold; background: #e8e8e8; }
-          .closing-row { font-weight: bold; font-size: 13px; }
-          .negative { color: #d32f2f; }
-          .footer { margin-top: 40px; display: flex; justify-content: space-between; font-size: 12px; }
-          .footer div { text-align: center; min-width: 120px; }
-          .footer .line { border-top: 1px solid #333; margin-top: 30px; padding-top: 5px; }
-          @media print { body { padding: 10px; } }
+          body { font-family: 'Segoe UI', Arial, sans-serif; color: #1a1a2e; font-size: 12px; background: #fff; }
+
+          /* Header */
+          .pdf-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 14px; border-bottom: 3px solid #4f46e5; margin-bottom: 18px; }
+          .pdf-header-left { display: flex; align-items: center; gap: 14px; }
+          .pdf-logo { width: 48px; height: 48px; object-fit: contain; }
+          .pdf-company-name { font-size: 20px; font-weight: 800; color: #4f46e5; letter-spacing: -0.5px; }
+          .pdf-company-sub { font-size: 11px; color: #6b7280; margin-top: 2px; }
+          .pdf-header-right { text-align: right; }
+          .pdf-title { font-size: 15px; font-weight: 700; color: #1a1a2e; }
+          .pdf-date { font-size: 11px; color: #6b7280; margin-top: 3px; }
+          .pdf-badge { display: inline-block; background: #4f46e5; color: white; font-size: 10px; font-weight: 600; padding: 2px 10px; border-radius: 20px; margin-top: 5px; }
+
+          /* Table */
+          table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+          th { padding: 8px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+          td { padding: 6px 10px; font-size: 12px; border-bottom: 1px solid #f0f0f0; }
+          .amount { text-align: right; font-variant-numeric: tabular-nums; }
+          .th-row { background: #f1f0ff; }
+          .th-row th:first-child { border-radius: 6px 0 0 6px; }
+          .th-row th:last-child { border-radius: 0 6px 6px 0; }
+
+          /* Section headers */
+          .section-received { background: #f0fdf4; }
+          .section-received td { font-weight: 700; color: #15803d; padding: 7px 10px; font-size: 11.5px; }
+          .section-payment { background: #fff1f2; }
+          .section-payment td { font-weight: 700; color: #be123c; padding: 7px 10px; font-size: 11.5px; }
+          .section-advance { background: #fffbeb; }
+          .section-advance td { font-weight: 700; color: #b45309; padding: 7px 10px; font-size: 11.5px; }
+
+          /* Row types */
+          .item-row td { color: #374151; }
+          .item-row td:first-child { padding-left: 24px; color: #4b5563; }
+          .total-row { background: #f9fafb; }
+          .total-row td { font-weight: 700; font-size: 12px; }
+          .subtotal-row { background: #eef2ff; }
+          .subtotal-row td { font-weight: 700; color: #4f46e5; }
+          .opening-row td { font-weight: 600; color: #374151; }
+          .negative { color: #dc2626 !important; }
+          .spacer td { padding: 4px; border-bottom: none; }
+
+          /* Closing cash box */
+          .closing-box { border: 2.5px solid #4f46e5; border-radius: 10px; padding: 14px 18px; margin: 18px 0 14px; background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%); display: flex; justify-content: space-between; align-items: center; }
+          .closing-box-label { font-size: 14px; font-weight: 700; color: #3730a3; }
+          .closing-box-value { font-size: 22px; font-weight: 800; color: #4f46e5; }
+          .closing-box-value.negative { color: #dc2626; }
+
+          /* Signatures */
+          .signature-block { display: flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid #e5e7eb; }
+          .signature-item { text-align: center; min-width: 140px; }
+          .signature-line { border-top: 1.5px solid #374151; padding-top: 6px; margin-top: 36px; font-size: 11px; font-weight: 600; color: #374151; }
+
+          /* Footer */
+          .pdf-footer { text-align: center; margin-top: 24px; font-size: 10px; color: #9ca3af; padding-top: 10px; border-top: 1px dashed #e5e7eb; }
+
+          @media print {
+            body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          }
         </style>
       </head>
       <body>${printContent}</body>
@@ -327,13 +396,72 @@ const FundFlow = () => {
     `);
     printWindow.document.close();
     printWindow.focus();
-    setTimeout(() => printWindow.print(), 300);
+    setTimeout(() => printWindow.print(), 400);
   };
 
-  if (authLoading) return <div className="min-h-screen mesh-bg flex items-center justify-center"><p className="text-muted-foreground">লোড হচ্ছে...</p></div>;
-  if (!user) return null;
+  if (authLoading || roleLoading) return (
+    <div className="min-h-screen mesh-bg flex items-center justify-center">
+      <p className="text-muted-foreground">লোড হচ্ছে...</p>
+    </div>
+  );
+  if (!user || !isAdmin) return null;
 
   const fmtTk = (v: number) => v.toLocaleString("bn-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtNum = (v: number) => v.toLocaleString("bn-BD");
+
+  // Dashboard computed values
+  const latestEntry = [...entries].sort((a, b) => b.entry_date.localeCompare(a.entry_date))[0];
+  const monthTotalReceived = entries.reduce((s, e) => s + Number(e.total_received), 0);
+  const monthTotalPayment = entries.reduce((s, e) => s + Number(e.total_payment), 0);
+  const monthTotalAdvance = entries.reduce((s, e) => s + Number(e.total_advance), 0);
+  const netPosition = monthTotalReceived - monthTotalPayment;
+  const latestCash = latestEntry ? Number(latestEntry.closing_cash_in_hand) : 0;
+  const latestBalance = latestEntry ? Number(latestEntry.closing_balance) : 0;
+
+  // Advance summary grouped by particulars
+  const advanceSummary = allMonthItems
+    .filter((i) => i.item_type === "advance" && i.particulars.trim())
+    .reduce((acc, curr) => {
+      acc[curr.particulars] = (acc[curr.particulars] || 0) + Number(curr.amount);
+      return acc;
+    }, {} as Record<string, number>);
+  const advanceSummaryList = Object.entries(advanceSummary)
+    .map(([name, total]) => ({ name, total }))
+    .sort((a, b) => b.total - a.total);
+
+  // Sector bar chart data
+  const receivedByParticulars = allMonthItems
+    .filter((i) => i.item_type === "received" && i.particulars.trim())
+    .reduce((acc, curr) => {
+      acc[curr.particulars] = (acc[curr.particulars] || 0) + Number(curr.amount);
+      return acc;
+    }, {} as Record<string, number>);
+  const paymentByParticulars = allMonthItems
+    .filter((i) => i.item_type === "payment" && i.particulars.trim())
+    .reduce((acc, curr) => {
+      acc[curr.particulars] = (acc[curr.particulars] || 0) + Number(curr.amount);
+      return acc;
+    }, {} as Record<string, number>);
+
+  const receivedChartData = Object.entries(receivedByParticulars)
+    .map(([name, amount]) => ({ name: name.length > 12 ? name.slice(0, 12) + "…" : name, fullName: name, amount }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 8);
+
+  const paymentChartData = Object.entries(paymentByParticulars)
+    .map(([name, amount]) => ({ name: name.length > 12 ? name.slice(0, 12) + "…" : name, fullName: name, amount }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 8);
+
+  // Line chart data
+  const lineChartData = [...entries]
+    .sort((a, b) => a.entry_date.localeCompare(b.entry_date))
+    .map((e) => ({
+      day: format(new Date(e.entry_date + "T00:00:00"), "d MMM"),
+      আয়: Number(e.total_received),
+      ব্যয়: Number(e.total_payment),
+      "ক্যাশ ইন হ্যান্ড": Number(e.closing_cash_in_hand),
+    }));
 
   const ItemSection = ({ title, items, type, icon }: { title: string; items: LineItem[]; type: "received" | "payment" | "advance"; icon: React.ReactNode }) => (
     <div className="space-y-2">
@@ -354,56 +482,124 @@ const FundFlow = () => {
     </div>
   );
 
-  // Printable content matching Excel layout
+  // Professional Printable Content
   const PrintableContent = () => {
     if (!viewEntry) return null;
     const received = viewItems.filter((i) => i.item_type === "received");
     const payments = viewItems.filter((i) => i.item_type === "payment");
     const advances = viewItems.filter((i) => i.item_type === "advance");
-    const ob = Number(viewEntry.opening_balance);
+    const vOb = Number(viewEntry.opening_balance);
     const totalRcv = Number(viewEntry.total_received);
     const totalPay = Number(viewEntry.total_payment);
     const totalAdv = Number(viewEntry.total_advance);
     const closBal = Number(viewEntry.closing_balance);
     const closCash = Number(viewEntry.closing_cash_in_hand);
+    const entryDateFmt = format(new Date(viewEntry.entry_date + "T00:00:00"), "dd MMMM yyyy");
+    const printedAt = format(new Date(), "dd/MM/yyyy HH:mm");
 
     return (
       <div ref={printRef}>
-        <div className="header">
-          <h1>Quick-shopbd.com</h1>
-          <div className="date">Date:{format(new Date(viewEntry.entry_date), "dd/MM/yyyy")}</div>
+        {/* Header */}
+        <div className="pdf-header">
+          <div className="pdf-header-left">
+            <img src={logo} className="pdf-logo" alt="logo" />
+            <div>
+              <div className="pdf-company-name">Quick-shopbd.com</div>
+              <div className="pdf-company-sub">Daily Fund Flow Statement</div>
+            </div>
+          </div>
+          <div className="pdf-header-right">
+            <div className="pdf-title">ফান্ড ফ্লো বিবরণী</div>
+            <div className="pdf-date">তারিখ: {entryDateFmt}</div>
+            <div className="pdf-date">মুদ্রণ: {printedAt}</div>
+            <div><span className="pdf-badge">Admin Copy</span></div>
+          </div>
         </div>
+
+        {/* Main table */}
         <table>
           <thead>
-            <tr><th>Particulars</th><th className="amount" style={{ width: "130px" }}>Amount (Tk.)</th></tr>
+            <tr className="th-row">
+              <th style={{ textAlign: "left" }}>বিবরণ (Particulars)</th>
+              <th style={{ textAlign: "right", width: "160px" }}>পরিমাণ (Tk.)</th>
+            </tr>
           </thead>
           <tbody>
-            <tr><td><strong>Opening Balance</strong></td><td className={`amount ${ob < 0 ? "negative" : ""}`}>{ob.toFixed(2)}</td></tr>
-            <tr className="section-header"><td colSpan={2}>Received:</td></tr>
+            <tr className="opening-row">
+              <td><strong>ওপেনিং ব্যালেন্স (Opening Balance)</strong></td>
+              <td className={`amount ${vOb < 0 ? "negative" : ""}`}><strong>{vOb.toFixed(2)}</strong></td>
+            </tr>
+
+            {/* Received */}
+            <tr className="section-received"><td colSpan={2}>▶ আয় (Received)</td></tr>
             {received.map((item, i) => (
-              <tr key={i}><td style={{ paddingLeft: "20px" }}>{item.particulars}</td><td className="amount">{Number(item.amount).toFixed(2)}</td></tr>
+              <tr key={i} className="item-row">
+                <td>{item.particulars}</td>
+                <td className="amount">{Number(item.amount).toFixed(2)}</td>
+              </tr>
             ))}
-            <tr className="total-row"><td>Total Receiving</td><td className="amount">{totalRcv.toFixed(2)}</td></tr>
-            <tr className="total-row"><td><strong>Total Cash (Opening+Total Receiving)</strong></td><td className={`amount ${(ob + totalRcv) < 0 ? "negative" : ""}`}><strong>{(ob + totalRcv).toFixed(2)}</strong></td></tr>
-            <tr className="section-header"><td colSpan={2}>Payment :</td></tr>
+            <tr className="total-row">
+              <td>মোট আয় (Total Received)</td>
+              <td className="amount" style={{ color: "#15803d" }}>{totalRcv.toFixed(2)}</td>
+            </tr>
+
+            <tr className="subtotal-row">
+              <td><strong>মোট ক্যাশ (Opening + Received)</strong></td>
+              <td className={`amount ${(vOb + totalRcv) < 0 ? "negative" : ""}`}><strong>{(vOb + totalRcv).toFixed(2)}</strong></td>
+            </tr>
+
+            <tr className="spacer"><td colSpan={2}></td></tr>
+
+            {/* Payment */}
+            <tr className="section-payment"><td colSpan={2}>▶ ব্যয় (Payment)</td></tr>
             {payments.map((item, i) => (
-              <tr key={i}><td style={{ paddingLeft: "20px" }}>{item.particulars}</td><td className="amount">{Number(item.amount).toFixed(2)}</td></tr>
+              <tr key={i} className="item-row">
+                <td>{item.particulars}</td>
+                <td className="amount">{Number(item.amount).toFixed(2)}</td>
+              </tr>
             ))}
-            <tr className="total-row"><td>Total Payment</td><td className="amount">{totalPay.toFixed(2)}</td></tr>
-            <tr className="closing-row"><td><strong>Closing Balance</strong></td><td className={`amount ${closBal < 0 ? "negative" : ""}`}><strong>{closBal.toFixed(2)}</strong></td></tr>
-            <tr><td colSpan={2}>&nbsp;</td></tr>
-            <tr className="section-header"><td colSpan={2}>Advance/IOU</td></tr>
+            <tr className="total-row">
+              <td>মোট ব্যয় (Total Payment)</td>
+              <td className="amount" style={{ color: "#be123c" }}>{totalPay.toFixed(2)}</td>
+            </tr>
+            <tr className="subtotal-row">
+              <td><strong>ক্লোজিং ব্যালেন্স (Closing Balance)</strong></td>
+              <td className={`amount ${closBal < 0 ? "negative" : ""}`}><strong>{closBal.toFixed(2)}</strong></td>
+            </tr>
+
+            <tr className="spacer"><td colSpan={2}></td></tr>
+
+            {/* Advance */}
+            <tr className="section-advance"><td colSpan={2}>▶ অ্যাডভান্স/IOU</td></tr>
             {advances.map((item, i) => (
-              <tr key={i}><td style={{ paddingLeft: "20px" }}>{item.particulars}</td><td className="amount">{Number(item.amount).toFixed(2)}</td></tr>
+              <tr key={i} className="item-row">
+                <td>{item.particulars}</td>
+                <td className="amount">{Number(item.amount).toFixed(2)}</td>
+              </tr>
             ))}
-            <tr className="total-row"><td>Total Advance/IOU</td><td className="amount">{totalAdv.toFixed(2)}</td></tr>
-            <tr><td colSpan={2}>&nbsp;</td></tr>
-            <tr className="closing-row"><td><strong>Closing Cash in Hand :</strong></td><td className={`amount ${closCash < 0 ? "negative" : ""}`}><strong>{closCash.toFixed(2)}</strong></td></tr>
+            <tr className="total-row">
+              <td>মোট অ্যাডভান্স (Total Advance/IOU)</td>
+              <td className="amount" style={{ color: "#b45309" }}>{totalAdv.toFixed(2)}</td>
+            </tr>
           </tbody>
         </table>
-        <div className="footer">
-          <div><div className="line">Checked by</div></div>
-          <div><div className="line">Approved by</div></div>
+
+        {/* Closing Cash in Hand highlight box */}
+        <div className={`closing-box`}>
+          <div className="closing-box-label">💵 ক্লোজিং ক্যাশ ইন হ্যান্ড (Closing Cash in Hand)</div>
+          <div className={`closing-box-value ${closCash < 0 ? "negative" : ""}`}>৳ {closCash.toFixed(2)}</div>
+        </div>
+
+        {/* Signature */}
+        <div className="signature-block">
+          <div className="signature-item"><div className="signature-line">Checked by</div></div>
+          <div className="signature-item"><div className="signature-line">Prepared by</div></div>
+          <div className="signature-item"><div className="signature-line">Approved by</div></div>
+        </div>
+
+        {/* Footer */}
+        <div className="pdf-footer">
+          This document is generated by Quick-shopbd.com Fund Flow System · {printedAt}
         </div>
       </div>
     );
@@ -435,6 +631,15 @@ const FundFlow = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant={showDashboard ? "default" : "outline"}
+              className={cn("gap-2 text-xs", showDashboard ? "bg-gradient-to-r from-primary to-accent text-primary-foreground" : "glass border-white/30")}
+              onClick={() => setShowDashboard((v) => !v)}
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              ড্যাশবোর্ড
+            </Button>
             <ThemeToggle />
             <Button onClick={() => { resetForm(); setCreateOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg">
               <Plus className="h-4 w-4" /> নতুন এন্ট্রি
@@ -459,102 +664,198 @@ const FundFlow = () => {
           </Popover>
         </div>
 
-        {/* Summary cards */}
-        {entries.length > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              { label: "মোট আয়", value: entries.reduce((s, e) => s + Number(e.total_received), 0), icon: <TrendingUp className="h-4 w-4" />, color: "text-success" },
-              { label: "মোট ব্যয়", value: entries.reduce((s, e) => s + Number(e.total_payment), 0), icon: <TrendingDown className="h-4 w-4" />, color: "text-destructive" },
-              { label: "মোট অ্যাডভান্স", value: entries.reduce((s, e) => s + Number(e.total_advance), 0), icon: <DollarSign className="h-4 w-4" />, color: "text-warning" },
-              { label: "শেষ ব্যালেন্স", value: entries[0]?.closing_cash_in_hand || 0, icon: <Wallet className="h-4 w-4" />, color: "text-primary" },
-            ].map((stat, i) => (
-              <Card key={i} className="glass border-white/30">
-                <CardContent className="p-3 text-center">
-                  <div className={cn("flex items-center justify-center gap-1 text-xs mb-1", stat.color)}>{stat.icon} {stat.label}</div>
-                  <p className={cn("text-lg font-bold", stat.color)}>৳{fmtTk(Number(stat.value))}</p>
+        {/* ===== DASHBOARD SECTION ===== */}
+        {showDashboard && entries.length > 0 && (
+          <div className="space-y-4 animate-fade-in">
+            {/* Top summary cards */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {[
+                {
+                  label: "ক্যাশ ইন হ্যান্ড", value: latestCash,
+                  icon: <Wallet className="h-5 w-5" />, color: "text-primary",
+                  bg: "from-primary/20 to-accent/20", border: "border-primary/20",
+                  sub: "সর্বশেষ ক্লোজিং",
+                },
+                {
+                  label: "ক্লোজিং ব্যালেন্স", value: latestBalance,
+                  icon: <DollarSign className="h-5 w-5" />, color: latestBalance >= 0 ? "text-success" : "text-destructive",
+                  bg: "from-success/20 to-success/10", border: "border-success/20",
+                  sub: "সর্বশেষ",
+                },
+                {
+                  label: "মাসিক আয়", value: monthTotalReceived,
+                  icon: <TrendingUp className="h-5 w-5" />, color: "text-success",
+                  bg: "from-success/20 to-emerald-500/10", border: "border-success/20",
+                  sub: `${entries.length} দিনের মোট`,
+                },
+                {
+                  label: "মাসিক ব্যয়", value: monthTotalPayment,
+                  icon: <TrendingDown className="h-5 w-5" />, color: "text-destructive",
+                  bg: "from-destructive/20 to-rose-500/10", border: "border-destructive/20",
+                  sub: `${entries.length} দিনের মোট`,
+                },
+              ].map((stat, i) => (
+                <Card key={i} className={cn("glass border", stat.border)}>
+                  <CardContent className="p-4">
+                    <div className={cn("inline-flex p-2 rounded-xl bg-gradient-to-br mb-2", stat.bg)}>
+                      <span className={stat.color}>{stat.icon}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{stat.label}</p>
+                    <p className={cn("text-xl font-bold mt-0.5", stat.color)}>৳{fmtNum(Math.round(Number(stat.value)))}</p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">{stat.sub}</p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {/* Net position + advance summary */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Net Position */}
+              <Card className="glass border-white/30">
+                <CardHeader className="pb-2 pt-4 px-4">
+                  <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <BarChart2 className="h-4 w-4 text-primary" /> মাসিক নেট পজিশন
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-4 pb-4 space-y-3">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-muted-foreground">মোট আয়</span>
+                    <span className="font-bold text-success">+ ৳{fmtNum(Math.round(monthTotalReceived))}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-muted-foreground">মোট ব্যয়</span>
+                    <span className="font-bold text-destructive">- ৳{fmtNum(Math.round(monthTotalPayment))}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-muted-foreground">মোট অ্যাডভান্স</span>
+                    <span className="font-bold text-warning">- ৳{fmtNum(Math.round(monthTotalAdvance))}</span>
+                  </div>
+                  <Separator />
+                  <div className={cn(
+                    "flex justify-between items-center p-3 rounded-xl border font-bold text-lg",
+                    netPosition >= 0 ? "bg-success/10 border-success/20 text-success" : "bg-destructive/10 border-destructive/20 text-destructive"
+                  )}>
+                    <span className="text-sm">নেট পজিশন</span>
+                    <span>{netPosition >= 0 ? "+" : ""}৳{fmtNum(Math.round(netPosition))}</span>
+                  </div>
                 </CardContent>
               </Card>
-            ))}
-          </div>
-        )}
 
-        {/* Monthly Line Chart */}
-        {entries.length > 0 && (
-          <Card className="glass border-white/30">
-            <CardHeader className="pb-2 pt-4 px-4">
-              <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-primary" />
-                {format(filterDate, "MMMM yyyy")} — দৈনিক আয় বনাম ব্যয়
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-2 pb-4">
-              <ResponsiveContainer width="100%" height={240}>
-                <LineChart
-                  data={[...entries]
-                    .sort((a, b) => a.entry_date.localeCompare(b.entry_date))
-                    .map((e) => ({
-                      day: format(new Date(e.entry_date + "T00:00:00"), "d MMM"),
-                      আয়: Number(e.total_received),
-                      ব্যয়: Number(e.total_payment),
-                      "ক্যাশ ইন হ্যান্ড": Number(e.closing_cash_in_hand),
-                    }))}
-                  margin={{ top: 8, right: 16, left: 0, bottom: 5 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.4} />
-                  <XAxis
-                    dataKey="day"
-                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-                    tickLine={false}
-                    axisLine={false}
-                    interval={entries.length > 10 ? 2 : 0}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)}
-                    width={40}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: "hsl(var(--popover))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "8px",
-                      fontSize: 12,
-                      color: "hsl(var(--popover-foreground))",
-                    }}
-                    formatter={(value: number) => [`৳${value.toLocaleString("bn-BD")}`, undefined]}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-                  <Line
-                    type="monotone"
-                    dataKey="আয়"
-                    stroke="hsl(142, 71%, 45%)"
-                    strokeWidth={2.5}
-                    dot={{ r: 4, fill: "hsl(142, 71%, 45%)" }}
-                    activeDot={{ r: 6 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="ব্যয়"
-                    stroke="hsl(var(--destructive))"
-                    strokeWidth={2.5}
-                    dot={{ r: 4, fill: "hsl(var(--destructive))" }}
-                    activeDot={{ r: 6 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="ক্যাশ ইন হ্যান্ড"
-                    stroke="hsl(var(--primary))"
-                    strokeWidth={2}
-                    strokeDasharray="5 3"
-                    dot={{ r: 3 }}
-                    activeDot={{ r: 5 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
+              {/* Advance Summary */}
+              <Card className="glass border-white/30">
+                <CardHeader className="pb-2 pt-4 px-4">
+                  <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Users className="h-4 w-4 text-warning" /> অ্যাডভান্স — কার কাছে কত পাবো
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-4 pb-4">
+                  {advanceSummaryList.length === 0 ? (
+                    <p className="text-sm text-muted-foreground text-center py-4">এই মাসে কোনো অ্যাডভান্স নেই</p>
+                  ) : (
+                    <div className="space-y-2 max-h-44 overflow-y-auto">
+                      {advanceSummaryList.map(({ name, total }) => (
+                        <div key={name} className="flex justify-between items-center p-2 rounded-lg bg-warning/5 border border-warning/10">
+                          <span className="text-sm text-foreground font-medium">{name}</span>
+                          <span className="text-sm font-bold text-warning">৳{fmtNum(Math.round(total))}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between items-center p-2 rounded-lg bg-warning/15 border border-warning/20 font-bold">
+                        <span className="text-sm text-foreground">মোট অ্যাডভান্স</span>
+                        <span className="text-sm text-warning">৳{fmtNum(Math.round(monthTotalAdvance))}</span>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Daily line chart */}
+            {lineChartData.length > 0 && (
+              <Card className="glass border-white/30">
+                <CardHeader className="pb-2 pt-4 px-4">
+                  <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4 text-primary" />
+                    {format(filterDate, "MMMM yyyy")} — দৈনিক আয় বনাম ব্যয়
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-2 pb-4">
+                  <ResponsiveContainer width="100%" height={220}>
+                    <LineChart data={lineChartData} margin={{ top: 8, right: 16, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.4} />
+                      <XAxis dataKey="day" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} interval={lineChartData.length > 10 ? 2 : 0} />
+                      <YAxis tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} width={40} />
+                      <Tooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: "8px", fontSize: 12, color: "hsl(var(--popover-foreground))" }} formatter={(value: number) => [`৳${value.toLocaleString("bn-BD")}`, undefined]} />
+                      <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                      <Line type="monotone" dataKey="আয়" stroke="hsl(142, 71%, 45%)" strokeWidth={2.5} dot={{ r: 4, fill: "hsl(142, 71%, 45%)" }} activeDot={{ r: 6 }} />
+                      <Line type="monotone" dataKey="ব্যয়" stroke="hsl(var(--destructive))" strokeWidth={2.5} dot={{ r: 4, fill: "hsl(var(--destructive))" }} activeDot={{ r: 6 }} />
+                      <Line type="monotone" dataKey="ক্যাশ ইন হ্যান্ড" stroke="hsl(var(--primary))" strokeWidth={2} strokeDasharray="5 3" dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Sector bar charts */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Income sources */}
+              {receivedChartData.length > 0 && (
+                <Card className="glass border-white/30">
+                  <CardHeader className="pb-2 pt-4 px-4">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2 text-success">
+                      <TrendingUp className="h-4 w-4" /> আয়ের উৎস — খাত ভিত্তিক
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="px-2 pb-4">
+                    <ResponsiveContainer width="100%" height={200}>
+                      <BarChart data={receivedChartData} margin={{ top: 4, right: 8, left: 0, bottom: 30 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
+                        <XAxis dataKey="name" tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} angle={-30} textAnchor="end" interval={0} />
+                        <YAxis tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} width={36} />
+                        <Tooltip
+                          contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: "8px", fontSize: 11 }}
+                          formatter={(value: number, _name, props) => [`৳${value.toLocaleString("bn-BD")}`, props.payload.fullName]}
+                        />
+                        <Bar dataKey="amount" radius={[4, 4, 0, 0]}>
+                          {receivedChartData.map((_, index) => (
+                            <Cell key={index} fill={`hsl(142, ${60 + index * 5}%, ${45 + index * 2}%)`} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Expense sectors */}
+              {paymentChartData.length > 0 && (
+                <Card className="glass border-white/30">
+                  <CardHeader className="pb-2 pt-4 px-4">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2 text-destructive">
+                      <TrendingDown className="h-4 w-4" /> ব্যয়ের খাত — বিভাগ ভিত্তিক
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="px-2 pb-4">
+                    <ResponsiveContainer width="100%" height={200}>
+                      <BarChart data={paymentChartData} margin={{ top: 4, right: 8, left: 0, bottom: 30 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
+                        <XAxis dataKey="name" tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} angle={-30} textAnchor="end" interval={0} />
+                        <YAxis tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} width={36} />
+                        <Tooltip
+                          contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: "8px", fontSize: 11 }}
+                          formatter={(value: number, _name, props) => [`৳${value.toLocaleString("bn-BD")}`, props.payload.fullName]}
+                        />
+                        <Bar dataKey="amount" radius={[4, 4, 0, 0]}>
+                          {paymentChartData.map((_, index) => (
+                            <Cell key={index} fill={`hsl(0, ${70 - index * 4}%, ${55 - index * 2}%)`} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          </div>
         )}
 
         {/* Entries list */}
@@ -676,8 +977,8 @@ const FundFlow = () => {
         <DialogContent className="glass-strong max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center justify-between">
-              <DialogTitle className="text-foreground">ফান্ড ফ্লো — {viewEntry && format(new Date(viewEntry.entry_date), "dd MMM yyyy")}</DialogTitle>
-              <Button size="sm" variant="outline" className="gap-2" onClick={handlePrint}>
+              <DialogTitle className="text-foreground">ফান্ড ফ্লো — {viewEntry && format(new Date(viewEntry.entry_date + "T00:00:00"), "dd MMM yyyy")}</DialogTitle>
+              <Button size="sm" variant="outline" className="gap-2 border-primary/30 text-primary hover:bg-primary/10" onClick={handlePrint}>
                 <Printer className="h-4 w-4" /> প্রিন্ট / PDF
               </Button>
             </div>
@@ -790,7 +1091,6 @@ const FundFlow = () => {
             </div>
 
             <Separator />
-            {/* Received Items */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><TrendingUp className="h-4 w-4 text-success" /> আয় (Received)</h4>
@@ -807,7 +1107,6 @@ const FundFlow = () => {
             </div>
 
             <Separator />
-            {/* Payment Items */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><TrendingDown className="h-4 w-4 text-destructive" /> ব্যয় (Payment)</h4>
@@ -824,7 +1123,6 @@ const FundFlow = () => {
             </div>
 
             <Separator />
-            {/* Advance Items */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><DollarSign className="h-4 w-4 text-warning" /> অ্যাডভান্স/IOU</h4>
@@ -865,4 +1163,3 @@ const FundFlow = () => {
 };
 
 export default FundFlow;
-
