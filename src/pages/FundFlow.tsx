@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -57,6 +57,13 @@ const FundFlow = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [viewEntry, setViewEntry] = useState<FundFlowEntry | null>(null);
   const [viewOpen, setViewOpen] = useState(false);
+  const [editEntry, setEditEntry] = useState<FundFlowEntry | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editOpeningBalance, setEditOpeningBalance] = useState("");
+  const [editDate, setEditDate] = useState<Date>(new Date());
+  const [editReceivedItems, setEditReceivedItems] = useState<LineItem[]>([]);
+  const [editPaymentItems, setEditPaymentItems] = useState<LineItem[]>([]);
+  const [editAdvanceItems, setEditAdvanceItems] = useState<LineItem[]>([]);
   const [entryDate, setEntryDate] = useState<Date>(new Date());
   const [openingBalance, setOpeningBalance] = useState("");
 
@@ -103,6 +110,63 @@ const FundFlow = () => {
     },
     enabled: !!viewEntry,
   });
+
+  // Fetch items for the entry being edited
+  const { data: editItems = [] } = useQuery({
+    queryKey: ["fund-flow-items-edit", editEntry?.id],
+    queryFn: async () => {
+      if (!editEntry) return [];
+      const { data, error } = await supabase
+        .from("fund_flow_items")
+        .select("*")
+        .eq("entry_id", editEntry.id)
+        .order("sort_order");
+      if (error) throw error;
+      return data as FundFlowItem[];
+    },
+    enabled: !!editEntry,
+  });
+
+  // Populate edit form when items load
+  useEffect(() => {
+    if (!editEntry) return;
+    const rcv = editItems.filter((i) => i.item_type === "received").map((i) => ({ id: i.id, particulars: i.particulars, amount: i.amount, sort_order: i.sort_order }));
+    const pay = editItems.filter((i) => i.item_type === "payment").map((i) => ({ id: i.id, particulars: i.particulars, amount: i.amount, sort_order: i.sort_order }));
+    const adv = editItems.filter((i) => i.item_type === "advance").map((i) => ({ id: i.id, particulars: i.particulars, amount: i.amount, sort_order: i.sort_order }));
+    setEditReceivedItems(rcv.length > 0 ? rcv : [{ particulars: "", amount: 0, sort_order: 0 }]);
+    setEditPaymentItems(pay.length > 0 ? pay : [{ particulars: "", amount: 0, sort_order: 0 }]);
+    setEditAdvanceItems(adv.length > 0 ? adv : [{ particulars: "", amount: 0, sort_order: 0 }]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editItems.length, editEntry?.id]);
+
+  const openEditDialog = (entry: FundFlowEntry) => {
+    setEditEntry(entry);
+    setEditOpeningBalance(String(entry.opening_balance));
+    setEditDate(new Date(entry.entry_date + "T00:00:00"));
+    setEditOpen(true);
+  };
+
+  const editTotalReceived = editReceivedItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const editTotalPayment = editPaymentItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const editTotalAdvance = editAdvanceItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const editOb = Number(editOpeningBalance) || 0;
+  const editClosingBalance = editOb + editTotalReceived - editTotalPayment;
+  const editClosingCashInHand = editClosingBalance - editTotalAdvance;
+
+  const addEditItem = (type: "received" | "payment" | "advance") => {
+    const setter = type === "received" ? setEditReceivedItems : type === "payment" ? setEditPaymentItems : setEditAdvanceItems;
+    setter((prev) => [...prev, { particulars: "", amount: 0, sort_order: prev.length }]);
+  };
+
+  const updateEditItem = (type: "received" | "payment" | "advance", index: number, field: "particulars" | "amount", value: string) => {
+    const setter = type === "received" ? setEditReceivedItems : type === "payment" ? setEditPaymentItems : setEditAdvanceItems;
+    setter((prev) => prev.map((item, i) => i === index ? { ...item, [field]: field === "amount" ? Number(value) || 0 : value } : item));
+  };
+
+  const removeEditItem = (type: "received" | "payment" | "advance", index: number) => {
+    const setter = type === "received" ? setEditReceivedItems : type === "payment" ? setEditPaymentItems : setEditAdvanceItems;
+    setter((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const totalReceived = receivedItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
   const totalPayment = paymentItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
@@ -174,6 +238,49 @@ const FundFlow = () => {
       toast({ title: "✅ ডিলিট হয়েছে" });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-entries"] });
     },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async () => {
+      if (!editEntry) return;
+      const { error: entryError } = await supabase
+        .from("fund_flow_entries")
+        .update({
+          entry_date: format(editDate, "yyyy-MM-dd"),
+          opening_balance: editOb,
+          closing_balance: editClosingBalance,
+          total_received: editTotalReceived,
+          total_payment: editTotalPayment,
+          total_advance: editTotalAdvance,
+          closing_cash_in_hand: editClosingCashInHand,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", editEntry.id);
+      if (entryError) throw entryError;
+
+      // Delete all existing items then re-insert
+      const { error: deleteErr } = await supabase.from("fund_flow_items").delete().eq("entry_id", editEntry.id);
+      if (deleteErr) throw deleteErr;
+
+      const allItems = [
+        ...editReceivedItems.filter((i) => i.particulars.trim()).map((i, idx) => ({ entry_id: editEntry.id, item_type: "received", particulars: i.particulars, amount: i.amount, sort_order: idx })),
+        ...editPaymentItems.filter((i) => i.particulars.trim()).map((i, idx) => ({ entry_id: editEntry.id, item_type: "payment", particulars: i.particulars, amount: i.amount, sort_order: idx })),
+        ...editAdvanceItems.filter((i) => i.particulars.trim()).map((i, idx) => ({ entry_id: editEntry.id, item_type: "advance", particulars: i.particulars, amount: i.amount, sort_order: idx })),
+      ];
+      if (allItems.length > 0) {
+        const { error: insertErr } = await supabase.from("fund_flow_items").insert(allItems);
+        if (insertErr) throw insertErr;
+      }
+    },
+    onSuccess: () => {
+      toast({ title: "✅ আপডেট হয়েছে" });
+      queryClient.invalidateQueries({ queryKey: ["fund-flow-entries"] });
+      queryClient.invalidateQueries({ queryKey: ["fund-flow-items"] });
+      queryClient.invalidateQueries({ queryKey: ["fund-flow-items-edit"] });
+      setEditOpen(false);
+      setEditEntry(null);
+    },
+    onError: () => toast({ title: "আপডেট করতে সমস্যা হয়েছে", variant: "destructive" }),
   });
 
   const resetForm = () => {
@@ -394,6 +501,9 @@ const FundFlow = () => {
                       <Button size="icon" variant="ghost" className="h-7 w-7" onClick={(e) => { e.stopPropagation(); setViewEntry(entry); setViewOpen(true); }}>
                         <Eye className="h-3.5 w-3.5" />
                       </Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7 text-primary" onClick={(e) => { e.stopPropagation(); openEditDialog(entry); }}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
                       {isAdmin && (
                         <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(entry.id); }}>
                           <Trash2 className="h-3.5 w-3.5" />
@@ -569,8 +679,110 @@ const FundFlow = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Edit Dialog */}
+      <Dialog open={editOpen} onOpenChange={(open) => { setEditOpen(open); if (!open) setEditEntry(null); }}>
+        <DialogContent className="glass-strong max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-foreground">এন্ট্রি এডিট করুন</DialogTitle>
+            <DialogDescription>{editEntry && format(new Date(editEntry.entry_date + "T00:00:00"), "dd MMM yyyy")} — তথ্য পরিবর্তন করুন</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-foreground">তারিখ</label>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" className="w-full gap-2 justify-start text-sm bg-white/50 border-white/40">
+                      <CalendarIcon className="h-3.5 w-3.5" />
+                      {format(editDate, "dd/MM/yyyy")}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0 glass-strong" align="start">
+                    <Calendar mode="single" selected={editDate} onSelect={(d) => d && setEditDate(d)} initialFocus className="p-3 pointer-events-auto" />
+                  </PopoverContent>
+                </Popover>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-foreground">ওপেনিং ব্যালেন্স</label>
+                <Input type="number" placeholder="০" value={editOpeningBalance} onChange={(e) => setEditOpeningBalance(e.target.value)} className="bg-white/50 border-white/40" />
+              </div>
+            </div>
+
+            <Separator />
+            {/* Received Items */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><TrendingUp className="h-4 w-4 text-success" /> আয় (Received)</h4>
+                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addEditItem("received")}><Plus className="h-3 w-3" /> যোগ করুন</Button>
+              </div>
+              {editReceivedItems.map((item, idx) => (
+                <div key={idx} className="flex gap-2 items-center">
+                  <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateEditItem("received", idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
+                  <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateEditItem("received", idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
+                  {editReceivedItems.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeEditItem("received", idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
+                </div>
+              ))}
+              <div className="text-right text-sm font-bold text-foreground">মোট: ৳{editTotalReceived.toLocaleString("bn-BD")}</div>
+            </div>
+
+            <Separator />
+            {/* Payment Items */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><TrendingDown className="h-4 w-4 text-destructive" /> ব্যয় (Payment)</h4>
+                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addEditItem("payment")}><Plus className="h-3 w-3" /> যোগ করুন</Button>
+              </div>
+              {editPaymentItems.map((item, idx) => (
+                <div key={idx} className="flex gap-2 items-center">
+                  <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateEditItem("payment", idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
+                  <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateEditItem("payment", idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
+                  {editPaymentItems.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeEditItem("payment", idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
+                </div>
+              ))}
+              <div className="text-right text-sm font-bold text-foreground">মোট: ৳{editTotalPayment.toLocaleString("bn-BD")}</div>
+            </div>
+
+            <Separator />
+            {/* Advance Items */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground"><DollarSign className="h-4 w-4 text-warning" /> অ্যাডভান্স/IOU</h4>
+                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={() => addEditItem("advance")}><Plus className="h-3 w-3" /> যোগ করুন</Button>
+              </div>
+              {editAdvanceItems.map((item, idx) => (
+                <div key={idx} className="flex gap-2 items-center">
+                  <Input placeholder="বিবরণ" value={item.particulars} onChange={(e) => updateEditItem("advance", idx, "particulars", e.target.value)} className="flex-1 bg-white/50 border-white/40" />
+                  <Input type="number" placeholder="টাকা" value={item.amount || ""} onChange={(e) => updateEditItem("advance", idx, "amount", e.target.value)} className="w-28 bg-white/50 border-white/40" />
+                  {editAdvanceItems.length > 1 && <Button size="icon" variant="ghost" onClick={() => removeEditItem("advance", idx)} className="h-8 w-8 text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
+                </div>
+              ))}
+              <div className="text-right text-sm font-bold text-foreground">মোট: ৳{editTotalAdvance.toLocaleString("bn-BD")}</div>
+            </div>
+
+            <Separator />
+            <div className="space-y-2 p-3 rounded-xl bg-primary/5 border border-primary/20">
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">মোট ক্যাশ</span><span className="font-bold text-foreground">৳{fmtTk(editOb + editTotalReceived)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">ক্লোজিং ব্যালেন্স</span><span className="font-bold text-foreground">৳{fmtTk(editClosingBalance)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">অ্যাডভান্স/IOU</span><span className="font-bold text-warning">৳{fmtTk(editTotalAdvance)}</span></div>
+              <Separator />
+              <div className="flex justify-between text-sm font-bold">
+                <span>ক্লোজিং ক্যাশ ইন হ্যান্ড</span>
+                <span className={cn(editClosingCashInHand >= 0 ? "text-success" : "text-destructive")}>৳{fmtTk(editClosingCashInHand)}</span>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setEditOpen(false); setEditEntry(null); }}>বাতিল</Button>
+            <Button onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground">
+              <Save className="h-4 w-4" /> আপডেট করুন
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
 
 export default FundFlow;
+
