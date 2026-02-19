@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer, Pencil, BarChart2, Users, LayoutDashboard } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, CalendarIcon, DollarSign, TrendingUp, TrendingDown, Wallet, Save, Eye, Printer, Pencil, BarChart2, Users, LayoutDashboard, CalendarRange } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,6 +59,8 @@ const FundFlow = () => {
   const printRef = useRef<HTMLDivElement>(null);
 
   const [showDashboard, setShowDashboard] = useState(true);
+  const [showYearly, setShowYearly] = useState(false);
+  const [yearlyYear, setYearlyYear] = useState(new Date().getFullYear());
   const [createOpen, setCreateOpen] = useState(false);
   const [viewEntry, setViewEntry] = useState<FundFlowEntry | null>(null);
   const [viewOpen, setViewOpen] = useState(false);
@@ -119,7 +121,22 @@ const FundFlow = () => {
     enabled: !!user && isAdmin && entries.length > 0,
   });
 
-  // Fetch items for viewed entry
+  // Fetch yearly summary entries (all months of selected year)
+  const { data: yearlyEntries = [] } = useQuery({
+    queryKey: ["fund-flow-yearly", yearlyYear],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("fund_flow_entries")
+        .select("entry_date, total_received, total_payment, total_advance, closing_cash_in_hand")
+        .gte("entry_date", `${yearlyYear}-01-01`)
+        .lte("entry_date", `${yearlyYear}-12-31`);
+      if (error) throw error;
+      return data as Pick<FundFlowEntry, "entry_date" | "total_received" | "total_payment" | "total_advance" | "closing_cash_in_hand">[];
+    },
+    enabled: !!user && isAdmin,
+  });
+
+
   const { data: viewItems = [] } = useQuery({
     queryKey: ["fund-flow-items", viewEntry?.id],
     queryFn: async () => {
@@ -463,6 +480,29 @@ const FundFlow = () => {
       "ক্যাশ ইন হ্যান্ড": Number(e.closing_cash_in_hand),
     }));
 
+  // Yearly bar chart data — group entries by month
+  const MONTHS_BN = ["জানু", "ফেব্রু", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টে", "অক্টো", "নভে", "ডিসে"];
+  const yearlyChartData = MONTHS_BN.map((monthBn, idx) => {
+    const monthEntries = yearlyEntries.filter((e) => {
+      const d = new Date(e.entry_date + "T00:00:00");
+      return d.getMonth() === idx;
+    });
+    return {
+      month: monthBn,
+      আয়: monthEntries.reduce((s, e) => s + Number(e.total_received), 0),
+      ব্যয়: monthEntries.reduce((s, e) => s + Number(e.total_payment), 0),
+      "ক্যাশ ইন হ্যান্ড": monthEntries.length > 0
+        ? Number(monthEntries[monthEntries.length - 1].closing_cash_in_hand)
+        : 0,
+      hasData: monthEntries.length > 0,
+    };
+  });
+  const yearlyTotal = {
+    received: yearlyEntries.reduce((s, e) => s + Number(e.total_received), 0),
+    payment: yearlyEntries.reduce((s, e) => s + Number(e.total_payment), 0),
+    advance: yearlyEntries.reduce((s, e) => s + Number(e.total_advance), 0),
+  };
+
   const ItemSection = ({ title, items, type, icon }: { title: string; items: LineItem[]; type: "received" | "payment" | "advance"; icon: React.ReactNode }) => (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
@@ -630,7 +670,7 @@ const FundFlow = () => {
               <h1 className="text-lg font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">ফান্ড ফ্লো</h1>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Button
               size="sm"
               variant={showDashboard ? "default" : "outline"}
@@ -639,6 +679,15 @@ const FundFlow = () => {
             >
               <LayoutDashboard className="h-3.5 w-3.5" />
               ড্যাশবোর্ড
+            </Button>
+            <Button
+              size="sm"
+              variant={showYearly ? "default" : "outline"}
+              className={cn("gap-2 text-xs", showYearly ? "bg-gradient-to-r from-primary to-accent text-primary-foreground" : "glass border-white/30")}
+              onClick={() => setShowYearly((v) => !v)}
+            >
+              <CalendarRange className="h-3.5 w-3.5" />
+              বার্ষিক
             </Button>
             <ThemeToggle />
             <Button onClick={() => { resetForm(); setCreateOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg">
@@ -855,6 +904,94 @@ const FundFlow = () => {
                 </Card>
               )}
             </div>
+          </div>
+        )}
+
+        {/* ===== YEARLY SUMMARY SECTION ===== */}
+        {showYearly && (
+          <div className="space-y-4 animate-fade-in">
+            <Card className="glass border-white/30">
+              <CardHeader className="pb-3 pt-4 px-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <CalendarRange className="h-4 w-4 text-primary" />
+                    বার্ষিক সামারি — {yearlyYear}
+                  </CardTitle>
+                  {/* Year selector */}
+                  <div className="flex items-center gap-2">
+                    <Button size="icon" variant="outline" className="h-7 w-7 glass border-white/30" onClick={() => setYearlyYear((y) => y - 1)}>
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                    </Button>
+                    <span className="text-sm font-bold text-foreground min-w-[48px] text-center">{yearlyYear}</span>
+                    <Button size="icon" variant="outline" className="h-7 w-7 glass border-white/30" onClick={() => setYearlyYear((y) => Math.min(y + 1, new Date().getFullYear()))}>
+                      <ArrowLeft className="h-3.5 w-3.5 rotate-180" />
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Yearly totals */}
+                {yearlyEntries.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2 mt-3">
+                    <div className="text-center p-2 rounded-lg bg-success/10 border border-success/20">
+                      <p className="text-[10px] text-muted-foreground">বার্ষিক আয়</p>
+                      <p className="text-sm font-bold text-success">৳{fmtNum(Math.round(yearlyTotal.received))}</p>
+                    </div>
+                    <div className="text-center p-2 rounded-lg bg-destructive/10 border border-destructive/20">
+                      <p className="text-[10px] text-muted-foreground">বার্ষিক ব্যয়</p>
+                      <p className="text-sm font-bold text-destructive">৳{fmtNum(Math.round(yearlyTotal.payment))}</p>
+                    </div>
+                    <div className={cn("text-center p-2 rounded-lg border", (yearlyTotal.received - yearlyTotal.payment) >= 0 ? "bg-primary/10 border-primary/20" : "bg-destructive/10 border-destructive/20")}>
+                      <p className="text-[10px] text-muted-foreground">নেট পজিশন</p>
+                      <p className={cn("text-sm font-bold", (yearlyTotal.received - yearlyTotal.payment) >= 0 ? "text-primary" : "text-destructive")}>
+                        {(yearlyTotal.received - yearlyTotal.payment) >= 0 ? "+" : ""}৳{fmtNum(Math.round(yearlyTotal.received - yearlyTotal.payment))}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </CardHeader>
+              <CardContent className="px-2 pb-4">
+                {yearlyEntries.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <CalendarRange className="h-10 w-10 mx-auto mb-2 opacity-30" />
+                    <p className="text-sm">{yearlyYear} সালে কোনো ডাটা নেই</p>
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <BarChart data={yearlyChartData} margin={{ top: 8, right: 12, left: 0, bottom: 5 }} barGap={2}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
+                      <XAxis
+                        dataKey="month"
+                        tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)}
+                        width={42}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: "hsl(var(--popover))",
+                          border: "1px solid hsl(var(--border))",
+                          borderRadius: "8px",
+                          fontSize: 12,
+                          color: "hsl(var(--popover-foreground))",
+                        }}
+                        formatter={(value: number, name: string) => [`৳${value.toLocaleString("bn-BD")}`, name]}
+                        cursor={{ fill: "hsl(var(--muted))", opacity: 0.3 }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 10 }} />
+                      <Bar dataKey="আয়" fill="hsl(142, 71%, 45%)" radius={[3, 3, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="ব্যয়" fill="hsl(var(--destructive))" radius={[3, 3, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="ক্যাশ ইন হ্যান্ড" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} maxBarSize={32} opacity={0.75} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
           </div>
         )}
 
