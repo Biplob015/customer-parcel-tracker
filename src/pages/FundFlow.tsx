@@ -402,9 +402,8 @@ const FundFlow = () => {
     const latest = sortedEntries[0];
     if (latest) {
       setOpeningBalance(String(Number(latest.closing_cash_in_hand)));
-      toast({ title: "✅ আগের দিনের ক্লোজিং থেকে ওপেনিং ব্যালেন্স সেট করা হয়েছে" });
     } else {
-      toast({ title: "কোনো আগের এন্ট্রি নেই", variant: "destructive" });
+      setOpeningBalance("0");
     }
   };
 
@@ -1152,7 +1151,7 @@ const FundFlow = () => {
               মাসিক PDF
             </Button>
             <ThemeToggle />
-            <Button onClick={() => { resetForm(); setCreateOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg">
+            <Button onClick={() => { resetForm(); autoFillOpeningBalance(); setCreateOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg">
               <Plus className="h-4 w-4" /> নতুন এন্ট্রি
             </Button>
           </div>
@@ -1710,19 +1709,17 @@ const FundFlow = () => {
                 </Popover>
               </div>
               <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-foreground">ওপেনিং ব্যালেন্স</label>
-                  {entries.length > 0 && (
-                    <button
-                      type="button"
-                      className="text-[10px] flex items-center gap-1 text-primary hover:underline font-medium"
-                      onClick={autoFillOpeningBalance}
-                    >
-                      <RefreshCw className="h-2.5 w-2.5" /> আগের ক্লোজিং থেকে নিন
-                    </button>
-                  )}
+                <label className="text-xs font-medium text-foreground">ওপেনিং ব্যালেন্স</label>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    value={openingBalance}
+                    readOnly
+                    className="bg-muted/40 border-white/20 text-foreground font-semibold cursor-not-allowed pr-10"
+                  />
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground font-medium bg-muted/60 px-1.5 py-0.5 rounded">অটো</div>
                 </div>
-                <Input type="number" placeholder="০" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} className="bg-white/50 border-white/40" />
+                <p className="text-[10px] text-muted-foreground">আগের এন্ট্রির ক্লোজিং ক্যাশ ইন হ্যান্ড থেকে স্বয়ংক্রিয়ভাবে নেওয়া হয়েছে</p>
               </div>
             </div>
 
