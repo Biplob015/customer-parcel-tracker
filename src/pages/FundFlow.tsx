@@ -121,6 +121,24 @@ const FundFlow = () => {
     enabled: !!user && isAdmin && entries.length > 0,
   });
 
+  // Fetch previous month entries for comparison
+  const prevMonth = new Date(filterDate.getFullYear(), filterDate.getMonth() - 1, 1);
+  const { data: prevMonthEntries = [] } = useQuery({
+    queryKey: ["fund-flow-entries", format(prevMonth, "yyyy-MM")],
+    queryFn: async () => {
+      const start = format(new Date(prevMonth.getFullYear(), prevMonth.getMonth(), 1), "yyyy-MM-dd");
+      const end = format(new Date(prevMonth.getFullYear(), prevMonth.getMonth() + 1, 0), "yyyy-MM-dd");
+      const { data, error } = await supabase
+        .from("fund_flow_entries")
+        .select("total_received, total_payment, total_advance, closing_cash_in_hand")
+        .gte("entry_date", start)
+        .lte("entry_date", end);
+      if (error) throw error;
+      return data as Pick<FundFlowEntry, "total_received" | "total_payment" | "total_advance" | "closing_cash_in_hand">[];
+    },
+    enabled: !!user && isAdmin,
+  });
+
   // Fetch yearly summary entries (all months of selected year)
   const { data: yearlyEntries = [] } = useQuery({
     queryKey: ["fund-flow-yearly", yearlyYear],
@@ -434,6 +452,20 @@ const FundFlow = () => {
   const netPosition = monthTotalReceived - monthTotalPayment;
   const latestCash = latestEntry ? Number(latestEntry.closing_cash_in_hand) : 0;
   const latestBalance = latestEntry ? Number(latestEntry.closing_balance) : 0;
+
+  // Previous month computed values for comparison
+  const prevMonthReceived = prevMonthEntries.reduce((s, e) => s + Number(e.total_received), 0);
+  const prevMonthPayment = prevMonthEntries.reduce((s, e) => s + Number(e.total_payment), 0);
+  const prevMonthAdvance = prevMonthEntries.reduce((s, e) => s + Number(e.total_advance), 0);
+  const hasPrevData = prevMonthEntries.length > 0;
+
+  const calcChange = (curr: number, prev: number) => {
+    if (prev === 0) return curr > 0 ? 100 : 0;
+    return Math.round(((curr - prev) / prev) * 100);
+  };
+  const receivedChange = calcChange(monthTotalReceived, prevMonthReceived);
+  const paymentChange = calcChange(monthTotalPayment, prevMonthPayment);
+  const advanceChange = calcChange(monthTotalAdvance, prevMonthAdvance);
 
   // Advance summary grouped by particulars
   const advanceSummary = allMonthItems
@@ -817,6 +849,83 @@ const FundFlow = () => {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Monthly comparison card */}
+            {hasPrevData && (
+              <Card className="glass border-white/30">
+                <CardHeader className="pb-2 pt-4 px-4">
+                  <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4 text-primary" />
+                    মাসিক তুলনা — আগের মাসের তুলনায় পরিবর্তন
+                    <span className="ml-auto text-[10px] font-normal text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-full">
+                      {format(prevMonth, "MMMM")} → {format(filterDate, "MMMM")}
+                    </span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-4 pb-4">
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      {
+                        label: "আয়",
+                        curr: monthTotalReceived,
+                        prev: prevMonthReceived,
+                        change: receivedChange,
+                        color: "success",
+                        icon: <TrendingUp className="h-4 w-4" />,
+                      },
+                      {
+                        label: "ব্যয়",
+                        curr: monthTotalPayment,
+                        prev: prevMonthPayment,
+                        change: paymentChange,
+                        // For expense, increase is bad (red), decrease is good (green)
+                        color: paymentChange > 0 ? "destructive" : "success",
+                        icon: <TrendingDown className="h-4 w-4" />,
+                      },
+                      {
+                        label: "অ্যাডভান্স",
+                        curr: monthTotalAdvance,
+                        prev: prevMonthAdvance,
+                        change: advanceChange,
+                        color: advanceChange > 0 ? "warning" : "success",
+                        icon: <Wallet className="h-4 w-4" />,
+                      },
+                    ].map(({ label, curr, prev, change, color, icon }) => (
+                      <div
+                        key={label}
+                        className={cn(
+                          "rounded-xl p-3 border flex flex-col gap-1",
+                          color === "success" && "bg-success/5 border-success/20",
+                          color === "destructive" && "bg-destructive/5 border-destructive/20",
+                          color === "warning" && "bg-warning/5 border-warning/20",
+                        )}
+                      >
+                        <div className={cn(
+                          "flex items-center gap-1 text-xs font-medium",
+                          color === "success" && "text-success",
+                          color === "destructive" && "text-destructive",
+                          color === "warning" && "text-warning",
+                        )}>
+                          {icon} {label}
+                        </div>
+                        <p className="text-base font-bold text-foreground">৳{fmtNum(Math.round(curr))}</p>
+                        <div className="flex items-center gap-1 mt-0.5">
+                          <span className={cn(
+                            "inline-flex items-center gap-0.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full",
+                            change > 0
+                              ? color === "success" ? "bg-success/15 text-success" : color === "destructive" ? "bg-destructive/15 text-destructive" : "bg-warning/15 text-warning"
+                              : change < 0 ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
+                          )}>
+                            {change > 0 ? "▲" : change < 0 ? "▼" : "—"} {Math.abs(change)}%
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground">আগের মাস: ৳{fmtNum(Math.round(prev))}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             {/* Daily line chart */}
             {lineChartData.length > 0 && (
