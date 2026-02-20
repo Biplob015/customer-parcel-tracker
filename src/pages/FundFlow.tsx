@@ -1160,10 +1160,18 @@ const FundFlow = () => {
 
       <main className="container mx-auto px-4 py-6 relative z-10 space-y-6">
         {/* Month filter */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <Button
+            size="icon"
+            variant="outline"
+            className="h-9 w-9 glass border-white/30"
+            onClick={() => setFilterDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" className="gap-2 glass border-white/30">
+              <Button variant="outline" className="gap-2 glass border-white/30 min-w-[150px] justify-center">
                 <CalendarIcon className="h-4 w-4" />
                 {format(filterDate, "MMMM yyyy")}
               </Button>
@@ -1172,6 +1180,15 @@ const FundFlow = () => {
               <Calendar mode="single" selected={filterDate} onSelect={(d) => d && setFilterDate(d)} initialFocus className="p-3 pointer-events-auto" />
             </PopoverContent>
           </Popover>
+          <Button
+            size="icon"
+            variant="outline"
+            className="h-9 w-9 glass border-white/30"
+            onClick={() => setFilterDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
+            disabled={filterDate >= new Date(new Date().getFullYear(), new Date().getMonth(), 1)}
+          >
+            <ArrowLeft className="h-4 w-4 rotate-180" />
+          </Button>
         </div>
 
         {/* ===== DASHBOARD SECTION ===== */}
