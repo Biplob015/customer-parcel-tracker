@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { ArrowLeft, UserPlus, Shield, Users, Trash2, Crown, Bike } from "lucide-react";
+import { ArrowLeft, UserPlus, Shield, Users, Trash2, Crown, Bike, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,6 +13,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useUserRole } from "@/hooks/useUserRole";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import logo from "@/assets/logo.png";
+
+type UserRow = { id: string; name: string; created_at: string; role: string };
 
 const UserManagement = () => {
   const { user, loading: authLoading, signOut } = useAuth();
@@ -26,6 +28,12 @@ const UserManagement = () => {
   const [newPassword, setNewPassword] = useState("");
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState<"admin" | "employee" | "rider_incharge">("employee");
+
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editUser, setEditUser] = useState<UserRow | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editPassword, setEditPassword] = useState("");
 
   // Redirect if not admin
   if (!authLoading && !roleLoading && !isAdmin) {
@@ -54,14 +62,13 @@ const UserManagement = () => {
       return (profiles || []).map((p) => ({
         ...p,
         role: roleMap[p.id] || "employee",
-      }));
+      })) as UserRow[];
     },
     enabled: !!user && isAdmin,
   });
 
   const createUserMutation = useMutation({
     mutationFn: async () => {
-      // Use edge function to create user
       const { data, error } = await supabase.functions.invoke("create-user", {
         body: { email: newEmail.trim(), password: newPassword, name: newName.trim(), role: newRole },
       });
@@ -114,6 +121,36 @@ const UserManagement = () => {
       toast({ title: "ডিলিট করতে সমস্যা", description: err.message, variant: "destructive" });
     },
   });
+
+  const updateUserMutation = useMutation({
+    mutationFn: async () => {
+      const body: { userId: string; name?: string; email?: string; password?: string } = { userId: editUser!.id };
+      if (editName.trim()) body.name = editName.trim();
+      if (editEmail.trim()) body.email = editEmail.trim();
+      if (editPassword) body.password = editPassword;
+      const { data, error } = await supabase.functions.invoke("update-user", { body });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["all-users-with-roles"] });
+      setEditDialogOpen(false);
+      setEditUser(null);
+      setEditPassword("");
+      toast({ title: "ইউজার আপডেট হয়েছে ✅" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "আপডেট করতে সমস্যা", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const openEditDialog = (u: UserRow) => {
+    setEditUser(u);
+    setEditName(u.name);
+    setEditEmail("");
+    setEditPassword("");
+    setEditDialogOpen(true);
+  };
 
   if (authLoading || roleLoading) {
     return (
@@ -194,7 +231,7 @@ const UserManagement = () => {
                         value={u.role}
                         onValueChange={(val) => updateRoleMutation.mutate({ userId: u.id, role: val as "admin" | "employee" | "rider_incharge" })}
                       >
-                        <SelectTrigger className="w-[150px] glass border-white/30">
+                        <SelectTrigger className="w-[140px] glass border-white/30">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="glass-strong">
@@ -203,6 +240,15 @@ const UserManagement = () => {
                           <SelectItem value="admin">অ্যাডমিন</SelectItem>
                         </SelectContent>
                       </Select>
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        className="glass border-white/30"
+                        onClick={() => openEditDialog(u)}
+                        title="ইউজার এডিট"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
                       <Button
                         size="icon"
                         variant="destructive"
@@ -262,6 +308,63 @@ const UserManagement = () => {
               className="w-full gradient-btn rounded-xl"
             >
               {createUserMutation.isPending ? "তৈরি হচ্ছে..." : "ইউজার তৈরি করুন"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit User Dialog */}
+      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+        <DialogContent className="max-w-md glass-strong border-white/30 rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="gradient-text">ইউজার এডিট</DialogTitle>
+            <DialogDescription>যা পরিবর্তন করতে চান তা লিখুন (খালি রাখলে পরিবর্তন হবে না)</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">নাম</label>
+              <Input
+                placeholder="নতুন নাম"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="input-glow bg-white/50 border-white/40"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">নতুন ইমেইল</label>
+              <Input
+                type="email"
+                placeholder="নতুন ইমেইল (ঐচ্ছিক)"
+                value={editEmail}
+                onChange={(e) => setEditEmail(e.target.value)}
+                className="input-glow bg-white/50 border-white/40"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">নতুন পাসওয়ার্ড</label>
+              <Input
+                type="password"
+                placeholder="নতুন পাসওয়ার্ড (ঐচ্ছিক)"
+                value={editPassword}
+                onChange={(e) => setEditPassword(e.target.value)}
+                className="input-glow bg-white/50 border-white/40"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setEditDialogOpen(false)}
+              className="glass border-white/30"
+            >
+              বাতিল
+            </Button>
+            <Button
+              onClick={() => updateUserMutation.mutate()}
+              disabled={updateUserMutation.isPending}
+              className="gradient-btn rounded-xl"
+            >
+              {updateUserMutation.isPending ? "আপডেট হচ্ছে..." : "আপডেট করুন"}
             </Button>
           </DialogFooter>
         </DialogContent>
