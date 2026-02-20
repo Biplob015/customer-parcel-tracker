@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Send, ArrowLeft, CheckCheck, Check, Paperclip, X, FileText, Image, Download } from "lucide-react";
+import { Send, ArrowLeft, CheckCheck, Check, Paperclip, X, FileText, Download, Smile } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -7,6 +7,8 @@ import { ChatMessage, ChatUser, uploadChatFile } from "@/hooks/useChat";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
+import EmojiPicker, { EmojiClickData, Theme } from "emoji-picker-react";
+import { useTheme } from "next-themes";
 
 interface ChatWindowProps {
   currentUserId: string;
@@ -63,9 +65,12 @@ export function ChatWindow({ currentUserId, otherUser, messages, onSend, isSendi
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const emojiPickerRef = useRef<HTMLDivElement>(null);
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -81,6 +86,24 @@ export function ChatWindow({ currentUserId, otherUser, messages, onSend, isSendi
       if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
     };
   }, [pendingPreviewUrl]);
+
+  // Close emoji picker on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (emojiPickerRef.current && !emojiPickerRef.current.contains(e.target as Node)) {
+        setShowEmojiPicker(false);
+      }
+    };
+    if (showEmojiPicker) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showEmojiPicker]);
+
+  const handleEmojiClick = (emojiData: EmojiClickData) => {
+    setInput((prev) => prev + emojiData.emoji);
+    inputRef.current?.focus();
+  };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -150,7 +173,7 @@ export function ChatWindow({ currentUserId, otherUser, messages, onSend, isSendi
   const isBusy = isSending || isUploading;
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full relative">
       {/* Chat Header */}
       <div className="flex items-center gap-3 p-3 border-b border-border/50 bg-gradient-to-r from-primary/5 to-accent/5 flex-shrink-0">
         <Button
@@ -271,6 +294,21 @@ export function ChatWindow({ currentUserId, otherUser, messages, onSend, isSendi
           className="hidden"
           onChange={handleFileSelect}
         />
+
+        {/* Emoji Picker */}
+        {showEmojiPicker && (
+          <div ref={emojiPickerRef} className="absolute bottom-20 right-3 z-50 shadow-2xl rounded-2xl overflow-hidden border border-border/30">
+            <EmojiPicker
+              onEmojiClick={handleEmojiClick}
+              theme={resolvedTheme === "dark" ? Theme.DARK : Theme.LIGHT}
+              width={300}
+              height={380}
+              searchPlaceholder="Emoji খুঁজুন..."
+              lazyLoadEmojis
+            />
+          </div>
+        )}
+
         <div className="flex items-center gap-2 bg-muted/50 rounded-2xl px-3 py-1.5 border border-border/30 focus-within:border-primary/40 focus-within:bg-background transition-all">
           {/* Attachment button */}
           <button
@@ -293,6 +331,20 @@ export function ChatWindow({ currentUserId, otherUser, messages, onSend, isSendi
             disabled={isBusy}
             className="flex-1 bg-transparent text-sm outline-none text-foreground placeholder:text-muted-foreground disabled:opacity-60"
           />
+
+          {/* Emoji button */}
+          <button
+            type="button"
+            onClick={() => setShowEmojiPicker((v) => !v)}
+            disabled={isBusy}
+            className={cn(
+              "transition-colors flex-shrink-0 disabled:opacity-40",
+              showEmojiPicker ? "text-primary" : "text-muted-foreground hover:text-primary"
+            )}
+            title="Emoji যোগ করুন"
+          >
+            <Smile className="h-4 w-4" />
+          </button>
 
           <Button
             size="icon"
