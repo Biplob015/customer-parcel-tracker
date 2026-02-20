@@ -1630,7 +1630,7 @@ const FundFlow = () => {
                       <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center gap-2">
                           <CalendarIcon className="h-4 w-4 text-primary" />
-                          <span className="font-bold text-foreground">{format(new Date(entry.entry_date), "dd MMM yyyy")}</span>
+                          <span className="font-bold text-foreground">{format(new Date(entry.entry_date + "T00:00:00"), "dd MMM yyyy")}</span>
                           {/* Day net badge */}
                           <span className={cn(
                             "text-[10px] font-bold px-2 py-0.5 rounded-full",
