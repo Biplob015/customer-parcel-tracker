@@ -168,7 +168,7 @@ const FundFlow = () => {
   // Fetch previous month entries for comparison
   const prevMonth = new Date(filterDate.getFullYear(), filterDate.getMonth() - 1, 1);
   const { data: prevMonthEntries = [] } = useQuery({
-    queryKey: ["fund-flow-entries", format(prevMonth, "yyyy-MM")],
+    queryKey: ["fund-flow-prev-month", format(prevMonth, "yyyy-MM")],
     queryFn: async () => {
       const start = format(new Date(prevMonth.getFullYear(), prevMonth.getMonth(), 1), "yyyy-MM-dd");
       const end = format(new Date(prevMonth.getFullYear(), prevMonth.getMonth() + 1, 0), "yyyy-MM-dd");
