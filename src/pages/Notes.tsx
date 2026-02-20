@@ -276,9 +276,21 @@ const Notes = () => {
       if (error) throw error;
       const details = return_reason ? `স্ট্যাটাস: ${status} (${return_reason})` : `স্ট্যাটাস: ${status}`;
       await logActivity("status_change", id, details);
+      return { id, status, return_reason, return_note };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
+    onSuccess: (result) => {
+      if (!result) return;
+      const { id, status, return_reason, return_note } = result;
+      const resolvedAt = new Date().toISOString();
+
+      // Update in-place in pending list (remove if status changed away from pending)
+      queryClient.setQueryData(["courier-notes", "pending", courierProvider], (old: CourierNote[] | undefined) => {
+        if (!old) return old;
+        if (status !== "pending") return old.filter((n) => n.id !== id);
+        return old.map((n) => n.id === id ? { ...n, status, resolved_at: resolvedAt, return_reason: return_reason ?? n.return_reason, return_note: return_note ?? n.return_note } : n);
+      });
+
+      // Invalidate activity log only
       queryClient.invalidateQueries({ queryKey: ["activity-log"] });
     },
   });
@@ -303,7 +315,7 @@ const Notes = () => {
 
   const editNoteMutation = useMutation({
     mutationFn: async () => {
-      if (!editNote) return;
+      if (!editNote) return null;
       const issueFinal = editName.trim()
         ? `[${editName.trim()}] ${editIssue.trim()}`
         : editIssue.trim();
@@ -318,18 +330,19 @@ const Notes = () => {
       });
       if (histError) throw histError;
 
+      const updatedAt = new Date().toISOString();
       const updateData: any = {
         customer_phone: editPhone.trim(),
         issue: issueFinal,
         attempt_count: editAttemptCount,
-        updated_at: new Date().toISOString(),
+        updated_at: updatedAt,
         edit_count: (editNote.edit_count || 0) + 1,
       };
 
       // Handle inline status change from edit dialog
       if (editInlineStatus !== "pending") {
         updateData.status = editInlineStatus;
-        updateData.resolved_at = new Date().toISOString();
+        updateData.resolved_at = updatedAt;
         if (editInlineStatus === "returned" && editInlineReturnReason) {
           updateData.return_reason = editInlineReturnReason;
           if (editInlineReturnNote.trim()) updateData.return_note = editInlineReturnNote.trim();
@@ -342,9 +355,20 @@ const Notes = () => {
         .eq("id", editNote.id);
       if (error) throw error;
       await logActivity("edit", editNote.id, `নোট এডিট: ${editPhone.trim()} (${editInlineStatus})`);
+      return { noteId: editNote.id, updateData, newStatus: editInlineStatus };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["courier-notes"] });
+    onSuccess: (result) => {
+      if (result) {
+        const { noteId, updateData, newStatus } = result;
+
+        // Update in-place — do NOT invalidate the whole list so order is preserved
+        queryClient.setQueryData(["courier-notes", "pending", courierProvider], (old: CourierNote[] | undefined) => {
+          if (!old) return old;
+          if (newStatus !== "pending") return old.filter((n) => n.id !== noteId);
+          return old.map((n) => n.id === noteId ? { ...n, ...updateData } : n);
+        });
+      }
+
       queryClient.invalidateQueries({ queryKey: ["activity-log"] });
       setEditDialogOpen(false);
       setEditNote(null);
