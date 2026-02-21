@@ -11,6 +11,7 @@ import ResetPassword from "./pages/ResetPassword";
 import UserManagement from "./pages/UserManagement";
 import Dashboard from "./pages/Dashboard";
 import FundFlow from "./pages/FundFlow";
+import SalarySheet from "./pages/SalarySheet";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -30,6 +31,7 @@ const App = () => (
             <Route path="/users" element={<UserManagement />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/fund-flow" element={<FundFlow />} />
+            <Route path="/salary-sheet" element={<SalarySheet />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

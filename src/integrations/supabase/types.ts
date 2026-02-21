@@ -174,6 +174,39 @@ export type Database = {
         }
         Relationships: []
       }
+      employees: {
+        Row: {
+          basic_salary: number
+          created_at: string
+          created_by: string | null
+          designation: string | null
+          id: string
+          is_active: boolean
+          name: string
+          updated_at: string | null
+        }
+        Insert: {
+          basic_salary?: number
+          created_at?: string
+          created_by?: string | null
+          designation?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          updated_at?: string | null
+        }
+        Update: {
+          basic_salary?: number
+          created_at?: string
+          created_by?: string | null
+          designation?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       fund_flow_entries: {
         Row: {
           closing_balance: number
@@ -269,6 +302,102 @@ export type Database = {
           created_at?: string
           id?: string
           name?: string
+        }
+        Relationships: []
+      }
+      salary_sheet_items: {
+        Row: {
+          advance: number
+          basic_salary: number
+          bonus: number
+          created_at: string
+          deduction: number
+          employee_id: string
+          id: string
+          is_paid: boolean
+          net_payable: number
+          other_allowance: number
+          other_allowance_note: string | null
+          overtime: number
+          paid_amount: number
+          paid_at: string | null
+          sheet_id: string
+        }
+        Insert: {
+          advance?: number
+          basic_salary?: number
+          bonus?: number
+          created_at?: string
+          deduction?: number
+          employee_id: string
+          id?: string
+          is_paid?: boolean
+          net_payable?: number
+          other_allowance?: number
+          other_allowance_note?: string | null
+          overtime?: number
+          paid_amount?: number
+          paid_at?: string | null
+          sheet_id: string
+        }
+        Update: {
+          advance?: number
+          basic_salary?: number
+          bonus?: number
+          created_at?: string
+          deduction?: number
+          employee_id?: string
+          id?: string
+          is_paid?: boolean
+          net_payable?: number
+          other_allowance?: number
+          other_allowance_note?: string | null
+          overtime?: number
+          paid_amount?: number
+          paid_at?: string | null
+          sheet_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salary_sheet_items_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "salary_sheet_items_sheet_id_fkey"
+            columns: ["sheet_id"]
+            isOneToOne: false
+            referencedRelation: "salary_sheets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salary_sheets: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          finalized_at: string | null
+          id: string
+          sheet_month: string
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          finalized_at?: string | null
+          id?: string
+          sheet_month: string
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          finalized_at?: string | null
+          id?: string
+          sheet_month?: string
+          status?: string
         }
         Relationships: []
       }
