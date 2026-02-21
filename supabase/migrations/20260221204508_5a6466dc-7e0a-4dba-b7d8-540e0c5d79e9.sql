@@ -1,0 +1,1 @@
+ALTER TABLE public.salary_sheet_items ADD COLUMN duty_days numeric NOT NULL DEFAULT 30;

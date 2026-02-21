@@ -313,6 +313,7 @@ export type Database = {
           commission: number
           created_at: string
           deduction: number
+          duty_days: number
           employee_id: string
           id: string
           is_paid: boolean
@@ -331,6 +332,7 @@ export type Database = {
           commission?: number
           created_at?: string
           deduction?: number
+          duty_days?: number
           employee_id: string
           id?: string
           is_paid?: boolean
@@ -349,6 +351,7 @@ export type Database = {
           commission?: number
           created_at?: string
           deduction?: number
+          duty_days?: number
           employee_id?: string
           id?: string
           is_paid?: boolean
