@@ -43,6 +43,7 @@ interface SalarySheetItem {
   basic_salary: number;
   bonus: number;
   overtime: number;
+  commission: number;
   deduction: number;
   advance: number;
   other_allowance: number;
@@ -75,6 +76,7 @@ const SalarySheetPage = () => {
     basic_salary: number;
     bonus: number;
     overtime: number;
+    commission: number;
     deduction: number;
     advance: number;
     other_allowance: number;
@@ -192,8 +194,9 @@ const SalarySheetPage = () => {
           basic_salary: existing.basic_salary,
           bonus: existing.bonus,
           overtime: existing.overtime,
+          commission: existing.commission,
           deduction: existing.deduction,
-          advance: advanceFromFund, // always sync from fund flow
+          advance: advanceFromFund,
           other_allowance: existing.other_allowance,
           other_allowance_note: existing.other_allowance_note || "",
         };
@@ -202,6 +205,7 @@ const SalarySheetPage = () => {
           basic_salary: emp.basic_salary,
           bonus: 0,
           overtime: 0,
+          commission: 0,
           deduction: 0,
           advance: advanceFromFund,
           other_allowance: 0,
@@ -214,7 +218,7 @@ const SalarySheetPage = () => {
   }, [activeEmployees.length, existingItems.length, fundFlowAdvances.length, sheetMonth]);
 
   const calcNetPayable = (item: typeof sheetItems[string]) => {
-    return item.basic_salary + item.bonus + item.overtime + item.other_allowance - item.deduction - item.advance;
+    return item.basic_salary + item.bonus + item.overtime + item.commission + item.other_allowance - item.deduction - item.advance;
   };
 
   // Employee CRUD
@@ -289,6 +293,7 @@ const SalarySheetPage = () => {
           basic_salary: item.basic_salary,
           bonus: item.bonus,
           overtime: item.overtime,
+          commission: item.commission,
           deduction: item.deduction,
           advance: item.advance,
           other_allowance: item.other_allowance,
@@ -363,33 +368,33 @@ const SalarySheetPage = () => {
       <!DOCTYPE html>
       <html><head><meta charset="utf-8"><title>Salary Slip - ${emp.name}</title>
       <style>
-        @page { size: A4; margin: 20mm; }
+        @page { size: A4; margin: 10mm; }
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Segoe UI', sans-serif; color: #1a1a1a; font-size: 13px; }
-        .slip { border: 2px solid #3b82f6; border-radius: 12px; padding: 30px; max-width: 600px; margin: auto; }
-        .header { text-align: center; border-bottom: 2px solid #e5e7eb; padding-bottom: 16px; margin-bottom: 20px; }
-        .company { font-size: 20px; font-weight: 800; color: #3b82f6; }
-        .subtitle { font-size: 14px; color: #6b7280; margin-top: 4px; }
-        .month-badge { display: inline-block; background: #3b82f6; color: white; padding: 4px 16px; border-radius: 20px; font-size: 12px; font-weight: 600; margin-top: 8px; }
-        .emp-info { display: flex; justify-content: space-between; margin-bottom: 20px; padding: 12px; background: #f8fafc; border-radius: 8px; }
+        body { font-family: 'Segoe UI', sans-serif; color: #1a1a1a; font-size: 11px; }
+        .slip { border: 2px solid #3b82f6; border-radius: 10px; padding: 16px 20px; max-width: 100%; height: calc(50vh - 10mm); max-height: 140mm; margin: 0 auto; overflow: hidden; }
+        .header { text-align: center; border-bottom: 1.5px solid #e5e7eb; padding-bottom: 8px; margin-bottom: 10px; }
+        .company { font-size: 16px; font-weight: 800; color: #3b82f6; }
+        .subtitle { font-size: 11px; color: #6b7280; margin-top: 2px; }
+        .month-badge { display: inline-block; background: #3b82f6; color: white; padding: 2px 12px; border-radius: 20px; font-size: 10px; font-weight: 600; margin-top: 4px; }
+        .emp-info { display: flex; justify-content: space-between; margin-bottom: 10px; padding: 8px; background: #f8fafc; border-radius: 6px; }
         .emp-info div { }
-        .emp-label { font-size: 11px; color: #9ca3af; text-transform: uppercase; }
-        .emp-value { font-size: 14px; font-weight: 600; color: #1f2937; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-        th { background: #f1f5f9; text-align: left; padding: 10px 14px; font-size: 12px; color: #64748b; border-bottom: 2px solid #e2e8f0; }
-        td { padding: 10px 14px; border-bottom: 1px solid #f1f5f9; }
+        .emp-label { font-size: 9px; color: #9ca3af; text-transform: uppercase; }
+        .emp-value { font-size: 12px; font-weight: 600; color: #1f2937; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+        th { background: #f1f5f9; text-align: left; padding: 5px 10px; font-size: 10px; color: #64748b; border-bottom: 1.5px solid #e2e8f0; }
+        td { padding: 5px 10px; border-bottom: 1px solid #f1f5f9; font-size: 11px; }
         td.amount { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
         .earning { color: #15803d; }
         .deduct { color: #dc2626; }
-        .net-box { background: linear-gradient(135deg, #3b82f6, #6366f1); color: white; border-radius: 10px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-        .net-label { font-size: 14px; font-weight: 600; }
-        .net-value { font-size: 24px; font-weight: 800; }
-        .paid-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 16px; display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
-        .due-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 16px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #dc2626; }
-        .signature { display: flex; justify-content: space-between; margin-top: 40px; }
+        .net-box { background: linear-gradient(135deg, #3b82f6, #6366f1); color: white; border-radius: 8px; padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+        .net-label { font-size: 11px; font-weight: 600; }
+        .net-value { font-size: 18px; font-weight: 800; }
+        .paid-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 5px 10px; display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; }
+        .due-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 5px 10px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #dc2626; }
+        .signature { display: flex; justify-content: space-between; margin-top: 16px; }
         .sig-item { text-align: center; }
-        .sig-line { border-top: 1.5px solid #374151; padding-top: 6px; margin-top: 40px; font-size: 11px; font-weight: 600; min-width: 120px; }
-        .footer { text-align: center; margin-top: 20px; font-size: 10px; color: #9ca3af; }
+        .sig-line { border-top: 1.5px solid #374151; padding-top: 4px; margin-top: 20px; font-size: 9px; font-weight: 600; min-width: 90px; }
+        .footer { text-align: center; margin-top: 8px; font-size: 8px; color: #9ca3af; }
         @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
       </style></head>
       <body>
@@ -409,8 +414,9 @@ const SalarySheetPage = () => {
               <tr><td>বেসিক স্যালারি</td><td class="amount earning">${Number(item.basic_salary).toFixed(2)}</td></tr>
               ${item.bonus > 0 ? `<tr><td>বোনাস / ইনসেনটিভ</td><td class="amount earning">${Number(item.bonus).toFixed(2)}</td></tr>` : ""}
               ${item.overtime > 0 ? `<tr><td>ওভারটাইম</td><td class="amount earning">${Number(item.overtime).toFixed(2)}</td></tr>` : ""}
+              ${item.commission > 0 ? `<tr><td>কমিশন</td><td class="amount earning">${Number(item.commission).toFixed(2)}</td></tr>` : ""}
               ${item.other_allowance > 0 ? `<tr><td>অন্যান্য${item.other_allowance_note ? ` (${item.other_allowance_note})` : ""}</td><td class="amount earning">${Number(item.other_allowance).toFixed(2)}</td></tr>` : ""}
-              <tr style="background:#f8fafc"><td><strong>মোট আয়</strong></td><td class="amount" style="color:#15803d"><strong>${(item.basic_salary + item.bonus + item.overtime + item.other_allowance).toFixed(2)}</strong></td></tr>
+              <tr style="background:#f8fafc"><td><strong>মোট আয়</strong></td><td class="amount" style="color:#15803d"><strong>${(item.basic_salary + item.bonus + item.overtime + item.commission + item.other_allowance).toFixed(2)}</strong></td></tr>
               ${item.deduction > 0 ? `<tr><td>কর্তন / ডিডাকশন</td><td class="amount deduct">-${Number(item.deduction).toFixed(2)}</td></tr>` : ""}
               ${item.advance > 0 ? `<tr><td>অ্যাডভান্স কর্তন</td><td class="amount deduct">-${Number(item.advance).toFixed(2)}</td></tr>` : ""}
               <tr style="background:#f8fafc"><td><strong>মোট কর্তন</strong></td><td class="amount deduct"><strong>-${(item.deduction + item.advance).toFixed(2)}</strong></td></tr>
@@ -451,13 +457,14 @@ const SalarySheetPage = () => {
       basic: acc.basic + item.basic_salary,
       bonus: acc.bonus + item.bonus,
       overtime: acc.overtime + item.overtime,
+      commission: acc.commission + item.commission,
       deduction: acc.deduction + item.deduction,
       advance: acc.advance + item.advance,
       other: acc.other + item.other_allowance,
       net: acc.net + net,
       paid: acc.paid + (existingItem?.paid_amount || 0),
     };
-  }, { basic: 0, bonus: 0, overtime: 0, deduction: 0, advance: 0, other: 0, net: 0, paid: 0 });
+  }, { basic: 0, bonus: 0, overtime: 0, commission: 0, deduction: 0, advance: 0, other: 0, net: 0, paid: 0 });
 
   if (authLoading || roleLoading) return (
     <div className="min-h-screen mesh-bg flex items-center justify-center">
@@ -610,6 +617,7 @@ const SalarySheetPage = () => {
                             <TableHead className="min-w-[90px]">বেসিক</TableHead>
                             <TableHead className="min-w-[80px]">বোনাস</TableHead>
                             <TableHead className="min-w-[80px]">ওভারটাইম</TableHead>
+                            <TableHead className="min-w-[80px]">কমিশন</TableHead>
                             <TableHead className="min-w-[80px]">অন্যান্য</TableHead>
                             <TableHead className="min-w-[80px]">কর্তন</TableHead>
                             <TableHead className="min-w-[90px]">অ্যাডভান্স</TableHead>
@@ -641,6 +649,9 @@ const SalarySheetPage = () => {
                                 </TableCell>
                                 <TableCell>
                                   <Input type="number" value={item.overtime || ""} onChange={e => updateSheetItem(emp.id, "overtime", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
+                                </TableCell>
+                                <TableCell>
+                                  <Input type="number" value={item.commission || ""} onChange={e => updateSheetItem(emp.id, "commission", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
                                 </TableCell>
                                 <TableCell>
                                   <Input type="number" value={item.other_allowance || ""} onChange={e => updateSheetItem(emp.id, "other_allowance", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
@@ -679,6 +690,7 @@ const SalarySheetPage = () => {
                             <TableCell>{fmtTk(grandTotals.basic)}</TableCell>
                             <TableCell>{fmtTk(grandTotals.bonus)}</TableCell>
                             <TableCell>{fmtTk(grandTotals.overtime)}</TableCell>
+                            <TableCell>{fmtTk(grandTotals.commission)}</TableCell>
                             <TableCell>{fmtTk(grandTotals.other)}</TableCell>
                             <TableCell className="text-destructive">{fmtTk(grandTotals.deduction)}</TableCell>
                             <TableCell className="text-warning">{fmtTk(grandTotals.advance)}</TableCell>
@@ -844,7 +856,7 @@ const SalarySheetPage = () => {
                       {employees.filter(e => e.is_active).map(emp => {
                         const empItems = allSheetItems.filter(i => i.employee_id === emp.id);
                         if (empItems.length === 0) return null;
-                        const totalGross = empItems.reduce((s, i) => s + i.basic_salary + i.bonus + i.overtime + i.other_allowance, 0);
+                        const totalGross = empItems.reduce((s, i) => s + i.basic_salary + i.bonus + i.overtime + (i.commission || 0) + i.other_allowance, 0);
                         const totalAdv = empItems.reduce((s, i) => s + i.advance, 0);
                         const totalNet = empItems.reduce((s, i) => s + i.net_payable, 0);
                         const totalPaid = empItems.reduce((s, i) => s + i.paid_amount, 0);

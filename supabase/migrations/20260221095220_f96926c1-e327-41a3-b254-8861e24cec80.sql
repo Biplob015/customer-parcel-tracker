@@ -1,0 +1,1 @@
+ALTER TABLE public.salary_sheet_items ADD COLUMN commission numeric NOT NULL DEFAULT 0;
