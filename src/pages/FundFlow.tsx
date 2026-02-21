@@ -1151,6 +1151,15 @@ const FundFlow = () => {
               মাসিক PDF
             </Button>
             <ThemeToggle />
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-2 text-xs glass border-white/30"
+              onClick={() => navigate("/salary-sheet")}
+            >
+              <DollarSign className="h-3.5 w-3.5" />
+              স্যালারি শিট
+            </Button>
             <Button onClick={() => { resetForm(); autoFillOpeningBalance(); setCreateOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg">
               <Plus className="h-4 w-4" /> নতুন এন্ট্রি
             </Button>

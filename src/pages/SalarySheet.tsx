@@ -1,0 +1,749 @@
+import { useState, useEffect } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { format } from "date-fns";
+import { ArrowLeft, Plus, Trash2, Pencil, Printer, Users, DollarSign, CalendarIcon, Save, UserPlus, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+import { Link, useNavigate } from "react-router-dom";
+import logo from "@/assets/logo.png";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { useAuth } from "@/hooks/useAuth";
+import { useUserRole } from "@/hooks/useUserRole";
+
+interface Employee {
+  id: string;
+  name: string;
+  designation: string | null;
+  basic_salary: number;
+  is_active: boolean;
+}
+
+interface SalarySheet {
+  id: string;
+  sheet_month: string;
+  status: string;
+  created_at: string;
+  finalized_at: string | null;
+}
+
+interface SalarySheetItem {
+  id: string;
+  sheet_id: string;
+  employee_id: string;
+  basic_salary: number;
+  bonus: number;
+  overtime: number;
+  deduction: number;
+  advance: number;
+  other_allowance: number;
+  other_allowance_note: string | null;
+  net_payable: number;
+  paid_amount: number;
+  is_paid: boolean;
+  paid_at: string | null;
+}
+
+const SalarySheetPage = () => {
+  const { user, loading: authLoading } = useAuth();
+  const { isAdmin, isLoading: roleLoading } = useUserRole(user?.id);
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const [activeTab, setActiveTab] = useState("sheet");
+  const [filterDate, setFilterDate] = useState<Date>(new Date());
+  
+  // Employee dialog
+  const [empDialogOpen, setEmpDialogOpen] = useState(false);
+  const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
+  const [empName, setEmpName] = useState("");
+  const [empDesignation, setEmpDesignation] = useState("");
+  const [empBasicSalary, setEmpBasicSalary] = useState("");
+
+  // Sheet items state
+  const [sheetItems, setSheetItems] = useState<Record<string, {
+    basic_salary: number;
+    bonus: number;
+    overtime: number;
+    deduction: number;
+    advance: number;
+    other_allowance: number;
+    other_allowance_note: string;
+  }>>({});
+
+  useEffect(() => {
+    if (authLoading || roleLoading) return;
+    if (!user) { navigate("/auth"); return; }
+    if (!isAdmin) { navigate("/notes"); return; }
+  }, [authLoading, roleLoading, user, isAdmin, navigate]);
+
+  // Fetch employees
+  const { data: employees = [] } = useQuery({
+    queryKey: ["employees"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("employees").select("*").order("name");
+      if (error) throw error;
+      return data as Employee[];
+    },
+    enabled: !!user && isAdmin,
+  });
+
+  const activeEmployees = employees.filter(e => e.is_active);
+
+  // Fetch current month sheet
+  const sheetMonth = format(new Date(filterDate.getFullYear(), filterDate.getMonth(), 1), "yyyy-MM-dd");
+  const { data: currentSheet } = useQuery({
+    queryKey: ["salary-sheet", sheetMonth],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("salary_sheets").select("*").eq("sheet_month", sheetMonth).maybeSingle();
+      if (error) throw error;
+      return data as SalarySheet | null;
+    },
+    enabled: !!user && isAdmin,
+  });
+
+  // Fetch sheet items
+  const { data: existingItems = [] } = useQuery({
+    queryKey: ["salary-sheet-items", currentSheet?.id],
+    queryFn: async () => {
+      if (!currentSheet) return [];
+      const { data, error } = await supabase.from("salary_sheet_items").select("*").eq("sheet_id", currentSheet.id);
+      if (error) throw error;
+      return data as SalarySheetItem[];
+    },
+    enabled: !!currentSheet,
+  });
+
+  // Fetch advance data from fund_flow for current month
+  const { data: fundFlowAdvances = [] } = useQuery({
+    queryKey: ["fund-flow-advances", format(filterDate, "yyyy-MM")],
+    queryFn: async () => {
+      const startOfMonth = format(new Date(filterDate.getFullYear(), filterDate.getMonth(), 1), "yyyy-MM-dd");
+      const endOfMonth = format(new Date(filterDate.getFullYear(), filterDate.getMonth() + 1, 0), "yyyy-MM-dd");
+      // Get entry ids for this month
+      const { data: entries, error: entryErr } = await supabase
+        .from("fund_flow_entries")
+        .select("id")
+        .gte("entry_date", startOfMonth)
+        .lte("entry_date", endOfMonth);
+      if (entryErr) throw entryErr;
+      if (!entries || entries.length === 0) return [];
+      const entryIds = entries.map(e => e.id);
+      const { data: items, error: itemErr } = await supabase
+        .from("fund_flow_items")
+        .select("*")
+        .in("entry_id", entryIds)
+        .eq("item_type", "advance");
+      if (itemErr) throw itemErr;
+      return items || [];
+    },
+    enabled: !!user && isAdmin,
+  });
+
+  // Calculate advance per employee name (matching with employee names)
+  const getAdvanceForEmployee = (empName: string): number => {
+    return fundFlowAdvances
+      .filter(item => item.particulars.trim().toLowerCase() === empName.trim().toLowerCase())
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+  };
+
+  // Initialize sheet items when employees or existing items change
+  useEffect(() => {
+    const items: typeof sheetItems = {};
+    activeEmployees.forEach(emp => {
+      const existing = existingItems.find(i => i.employee_id === emp.id);
+      const advanceFromFund = getAdvanceForEmployee(emp.name);
+      if (existing) {
+        items[emp.id] = {
+          basic_salary: existing.basic_salary,
+          bonus: existing.bonus,
+          overtime: existing.overtime,
+          deduction: existing.deduction,
+          advance: advanceFromFund, // always sync from fund flow
+          other_allowance: existing.other_allowance,
+          other_allowance_note: existing.other_allowance_note || "",
+        };
+      } else {
+        items[emp.id] = {
+          basic_salary: emp.basic_salary,
+          bonus: 0,
+          overtime: 0,
+          deduction: 0,
+          advance: advanceFromFund,
+          other_allowance: 0,
+          other_allowance_note: "",
+        };
+      }
+    });
+    setSheetItems(items);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeEmployees.length, existingItems.length, fundFlowAdvances.length, sheetMonth]);
+
+  const calcNetPayable = (item: typeof sheetItems[string]) => {
+    return item.basic_salary + item.bonus + item.overtime + item.other_allowance - item.deduction - item.advance;
+  };
+
+  // Employee CRUD
+  const addEmployeeMutation = useMutation({
+    mutationFn: async () => {
+      if (editingEmp) {
+        const { error } = await supabase.from("employees").update({
+          name: empName, designation: empDesignation || null, basic_salary: Number(empBasicSalary) || 0, updated_at: new Date().toISOString(),
+        }).eq("id", editingEmp.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("employees").insert({
+          name: empName, designation: empDesignation || null, basic_salary: Number(empBasicSalary) || 0, created_by: user?.id,
+        });
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      toast({ title: editingEmp ? "✅ আপডেট হয়েছে" : "✅ এমপ্লয়ী যোগ হয়েছে" });
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      setEmpDialogOpen(false);
+      resetEmpForm();
+    },
+    onError: () => toast({ title: "সমস্যা হয়েছে", variant: "destructive" }),
+  });
+
+  const toggleEmployeeActive = useMutation({
+    mutationFn: async (emp: Employee) => {
+      const { error } = await supabase.from("employees").update({ is_active: !emp.is_active, updated_at: new Date().toISOString() }).eq("id", emp.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      toast({ title: "✅ আপডেট হয়েছে" });
+    },
+  });
+
+  const resetEmpForm = () => {
+    setEmpName(""); setEmpDesignation(""); setEmpBasicSalary(""); setEditingEmp(null);
+  };
+
+  const openEditEmp = (emp: Employee) => {
+    setEditingEmp(emp);
+    setEmpName(emp.name);
+    setEmpDesignation(emp.designation || "");
+    setEmpBasicSalary(String(emp.basic_salary));
+    setEmpDialogOpen(true);
+  };
+
+  // Save salary sheet
+  const saveSalarySheet = useMutation({
+    mutationFn: async () => {
+      let sheetId = currentSheet?.id;
+      if (!sheetId) {
+        const { data, error } = await supabase.from("salary_sheets").insert({
+          sheet_month: sheetMonth, created_by: user?.id,
+        }).select().single();
+        if (error) throw error;
+        sheetId = data.id;
+      }
+      // Delete existing items
+      await supabase.from("salary_sheet_items").delete().eq("sheet_id", sheetId);
+      // Insert new items
+      const items = activeEmployees.map(emp => {
+        const item = sheetItems[emp.id];
+        if (!item) return null;
+        const net = calcNetPayable(item);
+        const existingItem = existingItems.find(i => i.employee_id === emp.id);
+        return {
+          sheet_id: sheetId!,
+          employee_id: emp.id,
+          basic_salary: item.basic_salary,
+          bonus: item.bonus,
+          overtime: item.overtime,
+          deduction: item.deduction,
+          advance: item.advance,
+          other_allowance: item.other_allowance,
+          other_allowance_note: item.other_allowance_note || null,
+          net_payable: net,
+          paid_amount: existingItem?.paid_amount || 0,
+          is_paid: existingItem?.is_paid || false,
+        };
+      }).filter(Boolean);
+      if (items.length > 0) {
+        const { error } = await supabase.from("salary_sheet_items").insert(items);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      toast({ title: "✅ স্যালারি শিট সেভ হয়েছে" });
+      queryClient.invalidateQueries({ queryKey: ["salary-sheet"] });
+      queryClient.invalidateQueries({ queryKey: ["salary-sheet-items"] });
+    },
+    onError: () => toast({ title: "সেভ করতে সমস্যা হয়েছে", variant: "destructive" }),
+  });
+
+  // Finalize sheet
+  const finalizeSheet = useMutation({
+    mutationFn: async () => {
+      if (!currentSheet) return;
+      const { error } = await supabase.from("salary_sheets").update({
+        status: "finalized", finalized_at: new Date().toISOString(),
+      }).eq("id", currentSheet.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast({ title: "✅ স্যালারি শিট ফাইনালাইজ হয়েছে" });
+      queryClient.invalidateQueries({ queryKey: ["salary-sheet"] });
+    },
+  });
+
+  // Mark as paid
+  const markPaid = useMutation({
+    mutationFn: async ({ itemId, amount }: { itemId: string; amount: number }) => {
+      const { error } = await supabase.from("salary_sheet_items").update({
+        paid_amount: amount, is_paid: true, paid_at: new Date().toISOString(),
+      }).eq("id", itemId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast({ title: "✅ পেমেন্ট রেকর্ড হয়েছে" });
+      queryClient.invalidateQueries({ queryKey: ["salary-sheet-items"] });
+    },
+  });
+
+  // Update sheet item field
+  const updateSheetItem = (empId: string, field: string, value: number | string) => {
+    setSheetItems(prev => ({
+      ...prev,
+      [empId]: { ...prev[empId], [field]: typeof value === "string" ? value : Number(value) || 0 },
+    }));
+  };
+
+  // Print individual salary slip
+  const printSalarySlip = (emp: Employee) => {
+    const item = sheetItems[emp.id];
+    if (!item) return;
+    const net = calcNetPayable(item);
+    const existingItem = existingItems.find(i => i.employee_id === emp.id);
+    const paidAmount = existingItem?.paid_amount || 0;
+    const due = net - paidAmount;
+    const monthLabel = format(filterDate, "MMMM yyyy");
+    const printedAt = format(new Date(), "dd/MM/yyyy HH:mm");
+
+    const html = `
+      <!DOCTYPE html>
+      <html><head><meta charset="utf-8"><title>Salary Slip - ${emp.name}</title>
+      <style>
+        @page { size: A4; margin: 20mm; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; color: #1a1a1a; font-size: 13px; }
+        .slip { border: 2px solid #3b82f6; border-radius: 12px; padding: 30px; max-width: 600px; margin: auto; }
+        .header { text-align: center; border-bottom: 2px solid #e5e7eb; padding-bottom: 16px; margin-bottom: 20px; }
+        .company { font-size: 20px; font-weight: 800; color: #3b82f6; }
+        .subtitle { font-size: 14px; color: #6b7280; margin-top: 4px; }
+        .month-badge { display: inline-block; background: #3b82f6; color: white; padding: 4px 16px; border-radius: 20px; font-size: 12px; font-weight: 600; margin-top: 8px; }
+        .emp-info { display: flex; justify-content: space-between; margin-bottom: 20px; padding: 12px; background: #f8fafc; border-radius: 8px; }
+        .emp-info div { }
+        .emp-label { font-size: 11px; color: #9ca3af; text-transform: uppercase; }
+        .emp-value { font-size: 14px; font-weight: 600; color: #1f2937; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+        th { background: #f1f5f9; text-align: left; padding: 10px 14px; font-size: 12px; color: #64748b; border-bottom: 2px solid #e2e8f0; }
+        td { padding: 10px 14px; border-bottom: 1px solid #f1f5f9; }
+        td.amount { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .earning { color: #15803d; }
+        .deduct { color: #dc2626; }
+        .net-box { background: linear-gradient(135deg, #3b82f6, #6366f1); color: white; border-radius: 10px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .net-label { font-size: 14px; font-weight: 600; }
+        .net-value { font-size: 24px; font-weight: 800; }
+        .paid-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 16px; display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
+        .due-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 16px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #dc2626; }
+        .signature { display: flex; justify-content: space-between; margin-top: 40px; }
+        .sig-item { text-align: center; }
+        .sig-line { border-top: 1.5px solid #374151; padding-top: 6px; margin-top: 40px; font-size: 11px; font-weight: 600; min-width: 120px; }
+        .footer { text-align: center; margin-top: 20px; font-size: 10px; color: #9ca3af; }
+        @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+      </style></head>
+      <body>
+        <div class="slip">
+          <div class="header">
+            <div class="company">Quick-shopbd.com</div>
+            <div class="subtitle">বেতন স্লিপ / Salary Slip</div>
+            <div class="month-badge">${monthLabel}</div>
+          </div>
+          <div class="emp-info">
+            <div><div class="emp-label">নাম / Name</div><div class="emp-value">${emp.name}</div></div>
+            <div><div class="emp-label">পদবী / Designation</div><div class="emp-value">${emp.designation || "—"}</div></div>
+          </div>
+          <table>
+            <thead><tr><th>বিবরণ</th><th style="text-align:right">পরিমাণ (৳)</th></tr></thead>
+            <tbody>
+              <tr><td>বেসিক স্যালারি</td><td class="amount earning">${Number(item.basic_salary).toFixed(2)}</td></tr>
+              ${item.bonus > 0 ? `<tr><td>বোনাস / ইনসেনটিভ</td><td class="amount earning">${Number(item.bonus).toFixed(2)}</td></tr>` : ""}
+              ${item.overtime > 0 ? `<tr><td>ওভারটাইম</td><td class="amount earning">${Number(item.overtime).toFixed(2)}</td></tr>` : ""}
+              ${item.other_allowance > 0 ? `<tr><td>অন্যান্য${item.other_allowance_note ? ` (${item.other_allowance_note})` : ""}</td><td class="amount earning">${Number(item.other_allowance).toFixed(2)}</td></tr>` : ""}
+              <tr style="background:#f8fafc"><td><strong>মোট আয়</strong></td><td class="amount" style="color:#15803d"><strong>${(item.basic_salary + item.bonus + item.overtime + item.other_allowance).toFixed(2)}</strong></td></tr>
+              ${item.deduction > 0 ? `<tr><td>কর্তন / ডিডাকশন</td><td class="amount deduct">-${Number(item.deduction).toFixed(2)}</td></tr>` : ""}
+              ${item.advance > 0 ? `<tr><td>অ্যাডভান্স কর্তন</td><td class="amount deduct">-${Number(item.advance).toFixed(2)}</td></tr>` : ""}
+              <tr style="background:#f8fafc"><td><strong>মোট কর্তন</strong></td><td class="amount deduct"><strong>-${(item.deduction + item.advance).toFixed(2)}</strong></td></tr>
+            </tbody>
+          </table>
+          <div class="net-box">
+            <div class="net-label">নেট প্রদেয় / Net Payable</div>
+            <div class="net-value">৳${net.toFixed(2)}</div>
+          </div>
+          ${paidAmount > 0 ? `<div class="paid-box"><span>প্রদত্ত / Paid</span><span style="color:#15803d;font-weight:600">৳${paidAmount.toFixed(2)}</span></div>` : ""}
+          ${due > 0 ? `<div class="due-box"><span>বকেয়া / Due</span><span>৳${due.toFixed(2)}</span></div>` : ""}
+          <div class="signature">
+            <div class="sig-item"><div class="sig-line">কর্মীর স্বাক্ষর</div></div>
+            <div class="sig-item"><div class="sig-line">হিসাব বিভাগ</div></div>
+            <div class="sig-item"><div class="sig-line">অনুমোদনকারী</div></div>
+          </div>
+          <div class="footer">Generated by Quick-shopbd.com Salary System · ${printedAt}</div>
+        </div>
+      </body></html>
+    `;
+    const w = window.open("", "_blank");
+    if (!w) return;
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 400);
+  };
+
+  const fmtTk = (v: number) => `৳${v.toLocaleString("bn-BD", { minimumFractionDigits: 2 })}`;
+
+  // Grand totals
+  const grandTotals = activeEmployees.reduce((acc, emp) => {
+    const item = sheetItems[emp.id];
+    if (!item) return acc;
+    const net = calcNetPayable(item);
+    const existingItem = existingItems.find(i => i.employee_id === emp.id);
+    return {
+      basic: acc.basic + item.basic_salary,
+      bonus: acc.bonus + item.bonus,
+      overtime: acc.overtime + item.overtime,
+      deduction: acc.deduction + item.deduction,
+      advance: acc.advance + item.advance,
+      other: acc.other + item.other_allowance,
+      net: acc.net + net,
+      paid: acc.paid + (existingItem?.paid_amount || 0),
+    };
+  }, { basic: 0, bonus: 0, overtime: 0, deduction: 0, advance: 0, other: 0, net: 0, paid: 0 });
+
+  if (authLoading || roleLoading) return (
+    <div className="min-h-screen mesh-bg flex items-center justify-center">
+      <p className="text-muted-foreground">লোড হচ্ছে...</p>
+    </div>
+  );
+  if (!user || !isAdmin) return null;
+
+  const isFinalized = currentSheet?.status === "finalized";
+
+  return (
+    <div className="min-h-screen mesh-bg">
+      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div className="absolute top-[-10%] right-[-10%] w-[400px] h-[400px] rounded-full bg-primary/[0.05] animate-blob" />
+        <div className="absolute bottom-[-10%] left-[-5%] w-[350px] h-[350px] rounded-full bg-accent/[0.05] animate-blob" style={{ animationDelay: "4s" }} />
+      </div>
+
+      {/* Header */}
+      <header className="sticky top-0 z-50 glass-strong border-b border-white/20">
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link to="/fund-flow" className="flex items-center gap-2 group">
+              <ArrowLeft className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
+              <div className="relative">
+                <img src={logo} alt="Quick-Shop" className="h-8 w-8 relative z-10" />
+                <div className="absolute inset-0 bg-primary/20 rounded-full blur-lg" />
+              </div>
+            </Link>
+            <div className="flex items-center gap-2">
+              <div className="relative p-1.5 rounded-xl bg-gradient-to-br from-primary/20 to-accent/20">
+                <DollarSign className="h-5 w-5 text-primary" />
+              </div>
+              <h1 className="text-lg font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">স্যালারি শিট</h1>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <ThemeToggle />
+          </div>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-4 py-6 relative z-10 space-y-6">
+        {/* Month filter */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button size="icon" variant="outline" className="h-9 w-9 glass border-white/30"
+            onClick={() => setFilterDate(d => new Date(d.getFullYear(), d.getMonth() - 1, 1))}>
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="gap-2 glass border-white/30 min-w-[150px] justify-center">
+                <CalendarIcon className="h-4 w-4" />
+                {format(filterDate, "MMMM yyyy")}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0 glass-strong" align="start">
+              <Calendar mode="single" selected={filterDate} onSelect={d => d && setFilterDate(d)} initialFocus className="p-3 pointer-events-auto" />
+            </PopoverContent>
+          </Popover>
+          <Button size="icon" variant="outline" className="h-9 w-9 glass border-white/30"
+            onClick={() => setFilterDate(d => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
+            disabled={filterDate >= new Date(new Date().getFullYear(), new Date().getMonth(), 1)}>
+            <ArrowLeft className="h-4 w-4 rotate-180" />
+          </Button>
+          {currentSheet && (
+            <Badge variant={isFinalized ? "default" : "secondary"} className={cn(isFinalized ? "bg-success text-success-foreground" : "")}>
+              {isFinalized ? "ফাইনালাইজড" : "ড্রাফট"}
+            </Badge>
+          )}
+        </div>
+
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="glass border-white/20">
+            <TabsTrigger value="sheet" className="gap-2"><DollarSign className="h-3.5 w-3.5" /> স্যালারি শিট</TabsTrigger>
+            <TabsTrigger value="employees" className="gap-2"><Users className="h-3.5 w-3.5" /> এমপ্লয়ী</TabsTrigger>
+          </TabsList>
+
+          {/* ===== SALARY SHEET TAB ===== */}
+          <TabsContent value="sheet" className="space-y-4">
+            {activeEmployees.length === 0 ? (
+              <Card className="glass border-white/20">
+                <CardContent className="p-8 text-center">
+                  <Users className="h-12 w-12 text-muted-foreground mx-auto mb-3" />
+                  <p className="text-muted-foreground">প্রথমে এমপ্লয়ী যোগ করুন</p>
+                  <Button className="mt-3" onClick={() => setActiveTab("employees")}>
+                    <UserPlus className="h-4 w-4 mr-2" /> এমপ্লয়ী যোগ করুন
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : (
+              <>
+                {/* Summary Cards */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <Card className="glass border-white/20 card-hover">
+                    <CardContent className="p-4">
+                      <p className="text-xs text-muted-foreground">মোট বেসিক</p>
+                      <p className="text-lg font-bold text-foreground">{fmtTk(grandTotals.basic)}</p>
+                    </CardContent>
+                  </Card>
+                  <Card className="glass border-white/20 card-hover">
+                    <CardContent className="p-4">
+                      <p className="text-xs text-muted-foreground">মোট অ্যাডভান্স</p>
+                      <p className="text-lg font-bold text-warning">{fmtTk(grandTotals.advance)}</p>
+                    </CardContent>
+                  </Card>
+                  <Card className="glass border-white/20 card-hover">
+                    <CardContent className="p-4">
+                      <p className="text-xs text-muted-foreground">মোট নেট প্রদেয়</p>
+                      <p className="text-lg font-bold text-primary">{fmtTk(grandTotals.net)}</p>
+                    </CardContent>
+                  </Card>
+                  <Card className="glass border-white/20 card-hover">
+                    <CardContent className="p-4">
+                      <p className="text-xs text-muted-foreground">মোট প্রদত্ত</p>
+                      <p className="text-lg font-bold text-success">{fmtTk(grandTotals.paid)}</p>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {/* Salary Table */}
+                <Card className="glass border-white/20">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <CardTitle className="text-base">
+                        {format(filterDate, "MMMM yyyy")} — স্যালারি শিট
+                      </CardTitle>
+                      <div className="flex gap-2">
+                        {!isFinalized && (
+                          <>
+                            <Button size="sm" onClick={() => saveSalarySheet.mutate()} disabled={saveSalarySheet.isPending} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground">
+                              <Save className="h-3.5 w-3.5" /> সেভ করুন
+                            </Button>
+                            {currentSheet && (
+                              <Button size="sm" variant="outline" className="gap-2 glass border-white/30" onClick={() => finalizeSheet.mutate()} disabled={finalizeSheet.isPending}>
+                                ফাইনালাইজ
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="min-w-[120px]">নাম</TableHead>
+                            <TableHead className="min-w-[90px]">বেসিক</TableHead>
+                            <TableHead className="min-w-[80px]">বোনাস</TableHead>
+                            <TableHead className="min-w-[80px]">ওভারটাইম</TableHead>
+                            <TableHead className="min-w-[80px]">অন্যান্য</TableHead>
+                            <TableHead className="min-w-[80px]">কর্তন</TableHead>
+                            <TableHead className="min-w-[90px]">অ্যাডভান্স</TableHead>
+                            <TableHead className="min-w-[100px]">নেট প্রদেয়</TableHead>
+                            <TableHead className="min-w-[80px]">প্রদত্ত</TableHead>
+                            <TableHead className="min-w-[60px]">অ্যাকশন</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {activeEmployees.map(emp => {
+                            const item = sheetItems[emp.id];
+                            if (!item) return null;
+                            const net = calcNetPayable(item);
+                            const existingItem = existingItems.find(i => i.employee_id === emp.id);
+                            const paidAmt = existingItem?.paid_amount || 0;
+                            const isPaid = existingItem?.is_paid || false;
+
+                            return (
+                              <TableRow key={emp.id}>
+                                <TableCell className="font-medium">
+                                  <div>{emp.name}</div>
+                                  {emp.designation && <div className="text-xs text-muted-foreground">{emp.designation}</div>}
+                                </TableCell>
+                                <TableCell>
+                                  <Input type="number" value={item.basic_salary || ""} onChange={e => updateSheetItem(emp.id, "basic_salary", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
+                                </TableCell>
+                                <TableCell>
+                                  <Input type="number" value={item.bonus || ""} onChange={e => updateSheetItem(emp.id, "bonus", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
+                                </TableCell>
+                                <TableCell>
+                                  <Input type="number" value={item.overtime || ""} onChange={e => updateSheetItem(emp.id, "overtime", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
+                                </TableCell>
+                                <TableCell>
+                                  <Input type="number" value={item.other_allowance || ""} onChange={e => updateSheetItem(emp.id, "other_allowance", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
+                                </TableCell>
+                                <TableCell>
+                                  <Input type="number" value={item.deduction || ""} onChange={e => updateSheetItem(emp.id, "deduction", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
+                                </TableCell>
+                                <TableCell>
+                                  <span className="text-sm font-semibold text-warning">{fmtTk(item.advance)}</span>
+                                </TableCell>
+                                <TableCell>
+                                  <span className={cn("text-sm font-bold", net >= 0 ? "text-primary" : "text-destructive")}>{fmtTk(net)}</span>
+                                </TableCell>
+                                <TableCell>
+                                  {isPaid ? (
+                                    <Badge variant="default" className="bg-success text-success-foreground text-xs">✓ {fmtTk(paidAmt)}</Badge>
+                                  ) : currentSheet && isFinalized ? (
+                                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => {
+                                      if (existingItem) markPaid.mutate({ itemId: existingItem.id, amount: net });
+                                    }}>
+                                      পে করুন
+                                    </Button>
+                                  ) : <span className="text-xs text-muted-foreground">—</span>}
+                                </TableCell>
+                                <TableCell>
+                                  <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => printSalarySlip(emp)}>
+                                    <Printer className="h-3.5 w-3.5" />
+                                  </Button>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                          {/* Totals row */}
+                          <TableRow className="bg-muted/30 font-bold">
+                            <TableCell>মোট</TableCell>
+                            <TableCell>{fmtTk(grandTotals.basic)}</TableCell>
+                            <TableCell>{fmtTk(grandTotals.bonus)}</TableCell>
+                            <TableCell>{fmtTk(grandTotals.overtime)}</TableCell>
+                            <TableCell>{fmtTk(grandTotals.other)}</TableCell>
+                            <TableCell className="text-destructive">{fmtTk(grandTotals.deduction)}</TableCell>
+                            <TableCell className="text-warning">{fmtTk(grandTotals.advance)}</TableCell>
+                            <TableCell className="text-primary">{fmtTk(grandTotals.net)}</TableCell>
+                            <TableCell className="text-success">{fmtTk(grandTotals.paid)}</TableCell>
+                            <TableCell></TableCell>
+                          </TableRow>
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </TabsContent>
+
+          {/* ===== EMPLOYEES TAB ===== */}
+          <TabsContent value="employees" className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h2 className="text-base font-semibold text-foreground">এমপ্লয়ী তালিকা ({employees.length})</h2>
+              <Button onClick={() => { resetEmpForm(); setEmpDialogOpen(true); }} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground">
+                <UserPlus className="h-4 w-4" /> নতুন এমপ্লয়ী
+              </Button>
+            </div>
+
+            <div className="grid gap-3">
+              {employees.map(emp => (
+                <Card key={emp.id} className={cn("glass border-white/20 card-hover", !emp.is_active && "opacity-50")}>
+                  <CardContent className="p-4 flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-foreground">{emp.name}</span>
+                        {!emp.is_active && <Badge variant="secondary" className="text-xs">নিষ্ক্রিয়</Badge>}
+                      </div>
+                      {emp.designation && <p className="text-xs text-muted-foreground">{emp.designation}</p>}
+                      <p className="text-sm text-primary font-medium mt-1">বেসিক: {fmtTk(emp.basic_salary)}</p>
+                    </div>
+                    <div className="flex gap-1">
+                      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openEditEmp(emp)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => toggleEmployeeActive.mutate(emp)}>
+                        {emp.is_active ? <Trash2 className="h-3.5 w-3.5 text-destructive" /> : <Plus className="h-3.5 w-3.5 text-success" />}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+              {employees.length === 0 && (
+                <Card className="glass border-white/20">
+                  <CardContent className="p-8 text-center text-muted-foreground">
+                    কোনো এমপ্লয়ী নেই। নতুন এমপ্লয়ী যোগ করুন।
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
+      </main>
+
+      {/* Employee Dialog */}
+      <Dialog open={empDialogOpen} onOpenChange={setEmpDialogOpen}>
+        <DialogContent className="glass-strong border-white/20">
+          <DialogHeader>
+            <DialogTitle>{editingEmp ? "এমপ্লয়ী এডিট" : "নতুন এমপ্লয়ী যোগ করুন"}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <label className="text-sm font-medium text-foreground">নাম *</label>
+              <Input value={empName} onChange={e => setEmpName(e.target.value)} placeholder="এমপ্লয়ীর নাম" className="mt-1 bg-white/50" />
+            </div>
+            <div>
+              <label className="text-sm font-medium text-foreground">পদবী</label>
+              <Input value={empDesignation} onChange={e => setEmpDesignation(e.target.value)} placeholder="যেমন: ডেলিভারি ম্যান" className="mt-1 bg-white/50" />
+            </div>
+            <div>
+              <label className="text-sm font-medium text-foreground">বেসিক স্যালারি *</label>
+              <Input type="number" value={empBasicSalary} onChange={e => setEmpBasicSalary(e.target.value)} placeholder="0" className="mt-1 bg-white/50" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEmpDialogOpen(false)} className="glass border-white/30">বাতিল</Button>
+            <Button onClick={() => addEmployeeMutation.mutate()} disabled={!empName.trim() || addEmployeeMutation.isPending} className="bg-gradient-to-r from-primary to-accent text-primary-foreground">
+              {editingEmp ? "আপডেট" : "যোগ করুন"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default SalarySheetPage;
