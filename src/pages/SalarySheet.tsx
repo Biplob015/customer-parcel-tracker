@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, Pencil, Printer, Users, DollarSign, CalendarIcon, Save, UserPlus, Wallet, History, AlertCircle } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Pencil, Printer, Users, DollarSign, CalendarIcon, Save, UserPlus, Wallet, History, AlertCircle, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +41,7 @@ interface SalarySheetItem {
   sheet_id: string;
   employee_id: string;
   basic_salary: number;
+  duty_days: number;
   bonus: number;
   overtime: number;
   commission: number;
@@ -74,6 +75,7 @@ const SalarySheetPage = () => {
   // Sheet items state
   const [sheetItems, setSheetItems] = useState<Record<string, {
     basic_salary: number;
+    duty_days: number;
     bonus: number;
     overtime: number;
     commission: number;
@@ -150,13 +152,36 @@ const SalarySheetPage = () => {
     enabled: allSheets.length > 0 && activeTab === "history",
   });
 
-  // Fetch advance data from fund_flow for current month
+  // Fetch advance data from fund_flow for current month (cumulative up to current month)
   const { data: fundFlowAdvances = [] } = useQuery({
     queryKey: ["fund-flow-advances", format(filterDate, "yyyy-MM")],
     queryFn: async () => {
+      const endOfMonth = format(new Date(filterDate.getFullYear(), filterDate.getMonth() + 1, 0), "yyyy-MM-dd");
+      // Get ALL entries up to end of this month for cumulative advance
+      const { data: entries, error: entryErr } = await supabase
+        .from("fund_flow_entries")
+        .select("id")
+        .lte("entry_date", endOfMonth);
+      if (entryErr) throw entryErr;
+      if (!entries || entries.length === 0) return [];
+      const entryIds = entries.map(e => e.id);
+      const { data: items, error: itemErr } = await supabase
+        .from("fund_flow_items")
+        .select("*")
+        .in("entry_id", entryIds)
+        .eq("item_type", "advance");
+      if (itemErr) throw itemErr;
+      return items || [];
+    },
+    enabled: !!user && isAdmin,
+  });
+
+  // Fetch this month's advance separately for display
+  const { data: thisMonthAdvances = [] } = useQuery({
+    queryKey: ["fund-flow-advances-this-month", format(filterDate, "yyyy-MM")],
+    queryFn: async () => {
       const startOfMonth = format(new Date(filterDate.getFullYear(), filterDate.getMonth(), 1), "yyyy-MM-dd");
       const endOfMonth = format(new Date(filterDate.getFullYear(), filterDate.getMonth() + 1, 0), "yyyy-MM-dd");
-      // Get entry ids for this month
       const { data: entries, error: entryErr } = await supabase
         .from("fund_flow_entries")
         .select("id")
@@ -176,11 +201,23 @@ const SalarySheetPage = () => {
     enabled: !!user && isAdmin,
   });
 
-  // Calculate advance per employee name (matching with employee names)
+  // Calculate cumulative advance per employee name
   const getAdvanceForEmployee = (empName: string): number => {
     return fundFlowAdvances
       .filter(item => item.particulars.trim().toLowerCase() === empName.trim().toLowerCase())
       .reduce((sum, item) => sum + Number(item.amount), 0);
+  };
+
+  // This month's advance for display
+  const getThisMonthAdvance = (empName: string): number => {
+    return thisMonthAdvances
+      .filter(item => item.particulars.trim().toLowerCase() === empName.trim().toLowerCase())
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+  };
+
+  // Calculate effective salary based on duty days
+  const calcEffectiveSalary = (basicSalary: number, dutyDays: number): number => {
+    return (basicSalary / 30) * dutyDays;
   };
 
   // Initialize sheet items when employees or existing items change
@@ -192,6 +229,7 @@ const SalarySheetPage = () => {
       if (existing) {
         items[emp.id] = {
           basic_salary: existing.basic_salary,
+          duty_days: existing.duty_days ?? 30,
           bonus: existing.bonus,
           overtime: existing.overtime,
           commission: existing.commission,
@@ -203,6 +241,7 @@ const SalarySheetPage = () => {
       } else {
         items[emp.id] = {
           basic_salary: emp.basic_salary,
+          duty_days: 30,
           bonus: 0,
           overtime: 0,
           commission: 0,
@@ -218,7 +257,8 @@ const SalarySheetPage = () => {
   }, [activeEmployees.length, existingItems.length, fundFlowAdvances.length, sheetMonth]);
 
   const calcNetPayable = (item: typeof sheetItems[string]) => {
-    return item.basic_salary + item.bonus + item.overtime + item.commission + item.other_allowance - item.deduction - item.advance;
+    const effectiveSalary = calcEffectiveSalary(item.basic_salary, item.duty_days);
+    return effectiveSalary + item.bonus + item.overtime + item.commission + item.other_allowance - item.deduction - item.advance;
   };
 
   // Employee CRUD
@@ -291,6 +331,7 @@ const SalarySheetPage = () => {
           sheet_id: sheetId!,
           employee_id: emp.id,
           basic_salary: item.basic_salary,
+          duty_days: item.duty_days,
           bonus: item.bonus,
           overtime: item.overtime,
           commission: item.commission,
@@ -353,90 +394,225 @@ const SalarySheetPage = () => {
     }));
   };
 
-  // Print individual salary slip
-  const printSalarySlip = (emp: Employee) => {
-    const item = sheetItems[emp.id];
-    if (!item) return;
+  // Generate slip HTML for one employee (with optional office copy label)
+  const generateSlipHtml = (emp: Employee, item: typeof sheetItems[string], isOfficeCopy: boolean = false) => {
     const net = calcNetPayable(item);
+    const effectiveSalary = calcEffectiveSalary(item.basic_salary, item.duty_days);
     const existingItem = existingItems.find(i => i.employee_id === emp.id);
     const paidAmount = existingItem?.paid_amount || 0;
     const due = net - paidAmount;
     const monthLabel = format(filterDate, "MMMM yyyy");
+    const thisMonthAdv = getThisMonthAdvance(emp.name);
+
+    return `
+      <div class="slip">
+        ${isOfficeCopy ? '<div class="copy-label">অফিস কপি / Office Copy</div>' : ''}
+        <div class="header">
+          <div class="company">Quick-shopbd.com</div>
+          <div class="subtitle">বেতন স্লিপ / Salary Slip</div>
+          <div class="month-badge">${monthLabel}</div>
+        </div>
+        <div class="emp-info">
+          <div><div class="emp-label">নাম / Name</div><div class="emp-value">${emp.name}</div></div>
+          <div><div class="emp-label">পদবী / Designation</div><div class="emp-value">${emp.designation || "—"}</div></div>
+          <div><div class="emp-label">ডিউটি ডেইজ</div><div class="emp-value">${item.duty_days} দিন</div></div>
+        </div>
+        <table>
+          <thead><tr><th>বিবরণ</th><th style="text-align:right">পরিমাণ (৳)</th></tr></thead>
+          <tbody>
+            <tr><td>বেসিক স্যালারি (${Number(item.basic_salary).toFixed(0)} ÷ 30 × ${item.duty_days})</td><td class="amount earning">${effectiveSalary.toFixed(2)}</td></tr>
+            ${item.bonus > 0 ? `<tr><td>বোনাস / ইনসেনটিভ</td><td class="amount earning">${Number(item.bonus).toFixed(2)}</td></tr>` : ""}
+            ${item.overtime > 0 ? `<tr><td>ওভারটাইম</td><td class="amount earning">${Number(item.overtime).toFixed(2)}</td></tr>` : ""}
+            ${item.commission > 0 ? `<tr><td>কমিশন</td><td class="amount earning">${Number(item.commission).toFixed(2)}</td></tr>` : ""}
+            ${item.other_allowance > 0 ? `<tr><td>অন্যান্য${item.other_allowance_note ? ` (${item.other_allowance_note})` : ""}</td><td class="amount earning">${Number(item.other_allowance).toFixed(2)}</td></tr>` : ""}
+            <tr style="background:#f8fafc"><td><strong>মোট আয়</strong></td><td class="amount" style="color:#15803d"><strong>${(effectiveSalary + item.bonus + item.overtime + item.commission + item.other_allowance).toFixed(2)}</strong></td></tr>
+            ${item.deduction > 0 ? `<tr><td>কর্তন / ডিডাকশন</td><td class="amount deduct">-${Number(item.deduction).toFixed(2)}</td></tr>` : ""}
+            ${item.advance > 0 ? `<tr><td>অ্যাডভান্স কর্তন (সর্বমোট)${thisMonthAdv > 0 ? ` <small>(এই মাস: ৳${thisMonthAdv.toFixed(2)})</small>` : ""}</td><td class="amount deduct">-${Number(item.advance).toFixed(2)}</td></tr>` : ""}
+            <tr style="background:#f8fafc"><td><strong>মোট কর্তন</strong></td><td class="amount deduct"><strong>-${(item.deduction + item.advance).toFixed(2)}</strong></td></tr>
+          </tbody>
+        </table>
+        <div class="net-box">
+          <div class="net-label">নেট প্রদেয় / Net Payable</div>
+          <div class="net-value">৳${net.toFixed(2)}</div>
+        </div>
+        ${paidAmount > 0 ? `<div class="paid-box"><span>প্রদত্ত / Paid</span><span style="color:#15803d;font-weight:600">৳${paidAmount.toFixed(2)}</span></div>` : ""}
+        ${due > 0 ? `<div class="due-box"><span>বকেয়া / Due</span><span>৳${due.toFixed(2)}</span></div>` : ""}
+        <div class="signature">
+          <div class="sig-item"><div class="sig-line">কর্মীর স্বাক্ষর</div></div>
+          <div class="sig-item"><div class="sig-line">হিসাব বিভাগ</div></div>
+          <div class="sig-item"><div class="sig-line">অনুমোদনকারী</div></div>
+        </div>
+      </div>
+    `;
+  };
+
+  const slipStyles = `
+    @page { size: A4; margin: 10mm; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', sans-serif; color: #1a1a1a; font-size: 11px; }
+    .slip { border: 2px solid #3b82f6; border-radius: 10px; padding: 16px 20px; max-width: 100%; height: calc(50vh - 10mm); max-height: 140mm; margin: 0 auto; overflow: hidden; page-break-inside: avoid; position: relative; }
+    .copy-label { position: absolute; top: 8px; right: 12px; background: #f59e0b; color: white; padding: 2px 10px; border-radius: 4px; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+    .header { text-align: center; border-bottom: 1.5px solid #e5e7eb; padding-bottom: 8px; margin-bottom: 10px; }
+    .company { font-size: 16px; font-weight: 800; color: #3b82f6; }
+    .subtitle { font-size: 11px; color: #6b7280; margin-top: 2px; }
+    .month-badge { display: inline-block; background: #3b82f6; color: white; padding: 2px 12px; border-radius: 20px; font-size: 10px; font-weight: 600; margin-top: 4px; }
+    .emp-info { display: flex; justify-content: space-between; margin-bottom: 10px; padding: 8px; background: #f8fafc; border-radius: 6px; }
+    .emp-label { font-size: 9px; color: #9ca3af; text-transform: uppercase; }
+    .emp-value { font-size: 12px; font-weight: 600; color: #1f2937; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+    th { background: #f1f5f9; text-align: left; padding: 5px 10px; font-size: 10px; color: #64748b; border-bottom: 1.5px solid #e2e8f0; }
+    td { padding: 5px 10px; border-bottom: 1px solid #f1f5f9; font-size: 11px; }
+    td.amount { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .earning { color: #15803d; }
+    .deduct { color: #dc2626; }
+    .net-box { background: linear-gradient(135deg, #3b82f6, #6366f1); color: white; border-radius: 8px; padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .net-label { font-size: 11px; font-weight: 600; }
+    .net-value { font-size: 18px; font-weight: 800; }
+    .paid-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 5px 10px; display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; }
+    .due-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 5px 10px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #dc2626; }
+    .signature { display: flex; justify-content: space-between; margin-top: 16px; }
+    .sig-item { text-align: center; }
+    .sig-line { border-top: 1.5px solid #374151; padding-top: 4px; margin-top: 20px; font-size: 9px; font-weight: 600; min-width: 90px; }
+    .footer { text-align: center; margin-top: 8px; font-size: 8px; color: #9ca3af; }
+    @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+  `;
+
+  // Print individual salary slip (with office copy)
+  const printSalarySlip = (emp: Employee) => {
+    const item = sheetItems[emp.id];
+    if (!item) return;
     const printedAt = format(new Date(), "dd/MM/yyyy HH:mm");
 
     const html = `
       <!DOCTYPE html>
       <html><head><meta charset="utf-8"><title>Salary Slip - ${emp.name}</title>
-      <style>
-        @page { size: A4; margin: 10mm; }
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Segoe UI', sans-serif; color: #1a1a1a; font-size: 11px; }
-        .slip { border: 2px solid #3b82f6; border-radius: 10px; padding: 16px 20px; max-width: 100%; height: calc(50vh - 10mm); max-height: 140mm; margin: 0 auto; overflow: hidden; }
-        .header { text-align: center; border-bottom: 1.5px solid #e5e7eb; padding-bottom: 8px; margin-bottom: 10px; }
-        .company { font-size: 16px; font-weight: 800; color: #3b82f6; }
-        .subtitle { font-size: 11px; color: #6b7280; margin-top: 2px; }
-        .month-badge { display: inline-block; background: #3b82f6; color: white; padding: 2px 12px; border-radius: 20px; font-size: 10px; font-weight: 600; margin-top: 4px; }
-        .emp-info { display: flex; justify-content: space-between; margin-bottom: 10px; padding: 8px; background: #f8fafc; border-radius: 6px; }
-        .emp-info div { }
-        .emp-label { font-size: 9px; color: #9ca3af; text-transform: uppercase; }
-        .emp-value { font-size: 12px; font-weight: 600; color: #1f2937; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        th { background: #f1f5f9; text-align: left; padding: 5px 10px; font-size: 10px; color: #64748b; border-bottom: 1.5px solid #e2e8f0; }
-        td { padding: 5px 10px; border-bottom: 1px solid #f1f5f9; font-size: 11px; }
-        td.amount { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-        .earning { color: #15803d; }
-        .deduct { color: #dc2626; }
-        .net-box { background: linear-gradient(135deg, #3b82f6, #6366f1); color: white; border-radius: 8px; padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-        .net-label { font-size: 11px; font-weight: 600; }
-        .net-value { font-size: 18px; font-weight: 800; }
-        .paid-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 5px 10px; display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; }
-        .due-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 5px 10px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #dc2626; }
-        .signature { display: flex; justify-content: space-between; margin-top: 16px; }
-        .sig-item { text-align: center; }
-        .sig-line { border-top: 1.5px solid #374151; padding-top: 4px; margin-top: 20px; font-size: 9px; font-weight: 600; min-width: 90px; }
-        .footer { text-align: center; margin-top: 8px; font-size: 8px; color: #9ca3af; }
-        @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-      </style></head>
+      <style>${slipStyles}</style></head>
       <body>
-        <div class="slip">
-          <div class="header">
-            <div class="company">Quick-shopbd.com</div>
-            <div class="subtitle">বেতন স্লিপ / Salary Slip</div>
-            <div class="month-badge">${monthLabel}</div>
-          </div>
-          <div class="emp-info">
-            <div><div class="emp-label">নাম / Name</div><div class="emp-value">${emp.name}</div></div>
-            <div><div class="emp-label">পদবী / Designation</div><div class="emp-value">${emp.designation || "—"}</div></div>
-          </div>
-          <table>
-            <thead><tr><th>বিবরণ</th><th style="text-align:right">পরিমাণ (৳)</th></tr></thead>
-            <tbody>
-              <tr><td>বেসিক স্যালারি</td><td class="amount earning">${Number(item.basic_salary).toFixed(2)}</td></tr>
-              ${item.bonus > 0 ? `<tr><td>বোনাস / ইনসেনটিভ</td><td class="amount earning">${Number(item.bonus).toFixed(2)}</td></tr>` : ""}
-              ${item.overtime > 0 ? `<tr><td>ওভারটাইম</td><td class="amount earning">${Number(item.overtime).toFixed(2)}</td></tr>` : ""}
-              ${item.commission > 0 ? `<tr><td>কমিশন</td><td class="amount earning">${Number(item.commission).toFixed(2)}</td></tr>` : ""}
-              ${item.other_allowance > 0 ? `<tr><td>অন্যান্য${item.other_allowance_note ? ` (${item.other_allowance_note})` : ""}</td><td class="amount earning">${Number(item.other_allowance).toFixed(2)}</td></tr>` : ""}
-              <tr style="background:#f8fafc"><td><strong>মোট আয়</strong></td><td class="amount" style="color:#15803d"><strong>${(item.basic_salary + item.bonus + item.overtime + item.commission + item.other_allowance).toFixed(2)}</strong></td></tr>
-              ${item.deduction > 0 ? `<tr><td>কর্তন / ডিডাকশন</td><td class="amount deduct">-${Number(item.deduction).toFixed(2)}</td></tr>` : ""}
-              ${item.advance > 0 ? `<tr><td>অ্যাডভান্স কর্তন</td><td class="amount deduct">-${Number(item.advance).toFixed(2)}</td></tr>` : ""}
-              <tr style="background:#f8fafc"><td><strong>মোট কর্তন</strong></td><td class="amount deduct"><strong>-${(item.deduction + item.advance).toFixed(2)}</strong></td></tr>
-            </tbody>
-          </table>
-          <div class="net-box">
-            <div class="net-label">নেট প্রদেয় / Net Payable</div>
-            <div class="net-value">৳${net.toFixed(2)}</div>
-          </div>
-          ${paidAmount > 0 ? `<div class="paid-box"><span>প্রদত্ত / Paid</span><span style="color:#15803d;font-weight:600">৳${paidAmount.toFixed(2)}</span></div>` : ""}
-          ${due > 0 ? `<div class="due-box"><span>বকেয়া / Due</span><span>৳${due.toFixed(2)}</span></div>` : ""}
-          <div class="signature">
-            <div class="sig-item"><div class="sig-line">কর্মীর স্বাক্ষর</div></div>
-            <div class="sig-item"><div class="sig-line">হিসাব বিভাগ</div></div>
-            <div class="sig-item"><div class="sig-line">অনুমোদনকারী</div></div>
-          </div>
-          <div class="footer">Generated by Quick-shopbd.com Salary System · ${printedAt}</div>
-        </div>
+        ${generateSlipHtml(emp, item, false)}
+        ${generateSlipHtml(emp, item, true)}
+        <div class="footer">Generated by Quick-shopbd.com Salary System · ${printedAt}</div>
       </body></html>
     `;
+    const w = window.open("", "_blank");
+    if (!w) return;
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 400);
+  };
+
+  // Print ALL employees combined salary sheet
+  const printAllSalarySheet = () => {
+    const monthLabel = format(filterDate, "MMMM yyyy");
+    const printedAt = format(new Date(), "dd/MM/yyyy HH:mm");
+
+    const rows = activeEmployees.map((emp, idx) => {
+      const item = sheetItems[emp.id];
+      if (!item) return "";
+      const effectiveSalary = calcEffectiveSalary(item.basic_salary, item.duty_days);
+      const net = calcNetPayable(item);
+      const existingItem = existingItems.find(i => i.employee_id === emp.id);
+      const paidAmt = existingItem?.paid_amount || 0;
+      const due = net - paidAmt;
+      const thisMonthAdv = getThisMonthAdvance(emp.name);
+      return `<tr>
+        <td style="text-align:center">${idx + 1}</td>
+        <td><strong>${emp.name}</strong>${emp.designation ? `<br><small style="color:#6b7280">${emp.designation}</small>` : ""}</td>
+        <td style="text-align:center">${item.duty_days}</td>
+        <td class="num">${effectiveSalary.toFixed(0)}</td>
+        <td class="num">${item.bonus > 0 ? item.bonus.toFixed(0) : "—"}</td>
+        <td class="num">${item.overtime > 0 ? item.overtime.toFixed(0) : "—"}</td>
+        <td class="num">${item.commission > 0 ? item.commission.toFixed(0) : "—"}</td>
+        <td class="num">${item.other_allowance > 0 ? item.other_allowance.toFixed(0) : "—"}</td>
+        <td class="num">${(effectiveSalary + item.bonus + item.overtime + item.commission + item.other_allowance).toFixed(0)}</td>
+        <td class="num ded">${item.deduction > 0 ? item.deduction.toFixed(0) : "—"}</td>
+        <td class="num ded">${item.advance > 0 ? item.advance.toFixed(0) : "—"}${thisMonthAdv > 0 ? `<br><small>(এই মাস: ${thisMonthAdv.toFixed(0)})</small>` : ""}</td>
+        <td class="num" style="font-weight:700;color:#2563eb">${net.toFixed(0)}</td>
+        <td class="num" style="color:#15803d">${paidAmt > 0 ? paidAmt.toFixed(0) : "—"}</td>
+        <td class="num" style="color:${due > 0 ? '#dc2626' : '#15803d'};font-weight:700">${due > 0 ? due.toFixed(0) : "✓"}</td>
+        <td></td>
+      </tr>`;
+    }).join("");
+
+    // Totals
+    const totals = activeEmployees.reduce((acc, emp) => {
+      const item = sheetItems[emp.id];
+      if (!item) return acc;
+      const eff = calcEffectiveSalary(item.basic_salary, item.duty_days);
+      const net = calcNetPayable(item);
+      const existingItem = existingItems.find(i => i.employee_id === emp.id);
+      return {
+        eff: acc.eff + eff, bonus: acc.bonus + item.bonus, ot: acc.ot + item.overtime,
+        comm: acc.comm + item.commission, other: acc.other + item.other_allowance,
+        gross: acc.gross + eff + item.bonus + item.overtime + item.commission + item.other_allowance,
+        ded: acc.ded + item.deduction, adv: acc.adv + item.advance, net: acc.net + net,
+        paid: acc.paid + (existingItem?.paid_amount || 0),
+      };
+    }, { eff: 0, bonus: 0, ot: 0, comm: 0, other: 0, gross: 0, ded: 0, adv: 0, net: 0, paid: 0 });
+    const totalDue = totals.net - totals.paid;
+
+    const html = `<!DOCTYPE html>
+    <html><head><meta charset="utf-8"><title>Salary Sheet - ${monthLabel}</title>
+    <style>
+      @page { size: A4 landscape; margin: 8mm; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { font-family: 'Segoe UI', sans-serif; color: #1a1a1a; font-size: 10px; }
+      .sheet-header { text-align: center; margin-bottom: 12px; }
+      .sheet-header h1 { font-size: 18px; color: #3b82f6; font-weight: 800; }
+      .sheet-header p { font-size: 12px; color: #6b7280; }
+      .sheet-header .badge { display: inline-block; background: #3b82f6; color: white; padding: 3px 14px; border-radius: 20px; font-size: 11px; font-weight: 600; margin-top: 4px; }
+      table { width: 100%; border-collapse: collapse; }
+      th { background: #1e40af; color: white; padding: 6px 4px; font-size: 9px; text-align: center; white-space: nowrap; }
+      td { padding: 5px 4px; border-bottom: 1px solid #e5e7eb; font-size: 10px; vertical-align: middle; }
+      td.num { text-align: right; font-variant-numeric: tabular-nums; }
+      td.ded { color: #dc2626; }
+      tr:nth-child(even) { background: #f8fafc; }
+      .total-row { background: #1e40af !important; color: white; font-weight: 700; }
+      .total-row td { border: none; padding: 8px 4px; }
+      .total-row td.num { color: white; }
+      .footer { text-align: center; margin-top: 12px; font-size: 8px; color: #9ca3af; }
+      .sig-row { display: flex; justify-content: space-between; margin-top: 30px; padding: 0 40px; }
+      .sig-item { text-align: center; }
+      .sig-line { border-top: 1.5px solid #374151; padding-top: 4px; margin-top: 30px; font-size: 10px; font-weight: 600; min-width: 100px; }
+      @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+    </style></head>
+    <body>
+      <div class="sheet-header">
+        <h1>Quick-shopbd.com</h1>
+        <p>মাসিক বেতন শিট / Monthly Salary Sheet</p>
+        <div class="badge">${monthLabel}</div>
+      </div>
+      <table>
+        <thead><tr>
+          <th>ক্র.</th><th>নাম</th><th>ডিউটি<br>ডেইজ</th><th>বেসিক<br>স্যালারি</th><th>বোনাস</th><th>ওভার<br>টাইম</th><th>কমিশন</th><th>অন্যান্য</th><th>মোট<br>আয়</th><th>কর্তন</th><th>অ্যাডভান্স</th><th>নেট<br>প্রদেয়</th><th>প্রদত্ত</th><th>বকেয়া</th><th>স্বাক্ষর</th>
+        </tr></thead>
+        <tbody>
+          ${rows}
+          <tr class="total-row">
+            <td colspan="3" style="text-align:center"><strong>মোট</strong></td>
+            <td class="num">${totals.eff.toFixed(0)}</td>
+            <td class="num">${totals.bonus.toFixed(0)}</td>
+            <td class="num">${totals.ot.toFixed(0)}</td>
+            <td class="num">${totals.comm.toFixed(0)}</td>
+            <td class="num">${totals.other.toFixed(0)}</td>
+            <td class="num">${totals.gross.toFixed(0)}</td>
+            <td class="num">${totals.ded.toFixed(0)}</td>
+            <td class="num">${totals.adv.toFixed(0)}</td>
+            <td class="num">${totals.net.toFixed(0)}</td>
+            <td class="num">${totals.paid.toFixed(0)}</td>
+            <td class="num">${totalDue > 0 ? totalDue.toFixed(0) : "✓"}</td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="sig-row">
+        <div class="sig-item"><div class="sig-line">তৈরিকারী</div></div>
+        <div class="sig-item"><div class="sig-line">হিসাব বিভাগ</div></div>
+        <div class="sig-item"><div class="sig-line">অনুমোদনকারী</div></div>
+      </div>
+      <div class="footer">Generated by Quick-shopbd.com Salary System · ${printedAt}</div>
+    </body></html>`;
+
     const w = window.open("", "_blank");
     if (!w) return;
     w.document.write(html);
@@ -451,10 +627,11 @@ const SalarySheetPage = () => {
   const grandTotals = activeEmployees.reduce((acc, emp) => {
     const item = sheetItems[emp.id];
     if (!item) return acc;
+    const effectiveSalary = calcEffectiveSalary(item.basic_salary, item.duty_days);
     const net = calcNetPayable(item);
     const existingItem = existingItems.find(i => i.employee_id === emp.id);
     return {
-      basic: acc.basic + item.basic_salary,
+      basic: acc.basic + effectiveSalary,
       bonus: acc.bonus + item.bonus,
       overtime: acc.overtime + item.overtime,
       commission: acc.commission + item.commission,
@@ -561,7 +738,7 @@ const SalarySheetPage = () => {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <Card className="glass border-white/20 card-hover">
                     <CardContent className="p-4">
-                      <p className="text-xs text-muted-foreground">মোট বেসিক</p>
+                      <p className="text-xs text-muted-foreground">মোট বেসিক (ডিউটি অনুযায়ী)</p>
                       <p className="text-lg font-bold text-foreground">{fmtTk(grandTotals.basic)}</p>
                     </CardContent>
                   </Card>
@@ -592,7 +769,10 @@ const SalarySheetPage = () => {
                       <CardTitle className="text-base">
                         {format(filterDate, "MMMM yyyy")} — স্যালারি শিট
                       </CardTitle>
-                      <div className="flex gap-2">
+                      <div className="flex gap-2 flex-wrap">
+                        <Button size="sm" variant="outline" className="gap-2 glass border-white/30" onClick={printAllSalarySheet}>
+                          <FileText className="h-3.5 w-3.5" /> সকল প্রিন্ট
+                        </Button>
                         {!isFinalized && (
                           <>
                             <Button size="sm" onClick={() => saveSalarySheet.mutate()} disabled={saveSalarySheet.isPending} className="gap-2 bg-gradient-to-r from-primary to-accent text-primary-foreground">
@@ -615,12 +795,15 @@ const SalarySheetPage = () => {
                           <TableRow>
                             <TableHead className="min-w-[120px]">নাম</TableHead>
                             <TableHead className="min-w-[90px]">বেসিক</TableHead>
+                            <TableHead className="min-w-[70px]">ডিউটি ডেইজ</TableHead>
+                            <TableHead className="min-w-[90px]">কার্যকর বেতন</TableHead>
                             <TableHead className="min-w-[80px]">বোনাস</TableHead>
                             <TableHead className="min-w-[80px]">ওভারটাইম</TableHead>
                             <TableHead className="min-w-[80px]">কমিশন</TableHead>
                             <TableHead className="min-w-[80px]">অন্যান্য</TableHead>
                             <TableHead className="min-w-[80px]">কর্তন</TableHead>
                             <TableHead className="min-w-[90px]">অ্যাডভান্স</TableHead>
+                            <TableHead className="min-w-[70px]">এই মাস</TableHead>
                             <TableHead className="min-w-[100px]">নেট প্রদেয়</TableHead>
                             <TableHead className="min-w-[80px]">প্রদত্ত</TableHead>
                             <TableHead className="min-w-[60px]">অ্যাকশন</TableHead>
@@ -630,10 +813,12 @@ const SalarySheetPage = () => {
                           {activeEmployees.map(emp => {
                             const item = sheetItems[emp.id];
                             if (!item) return null;
+                            const effectiveSalary = calcEffectiveSalary(item.basic_salary, item.duty_days);
                             const net = calcNetPayable(item);
                             const existingItem = existingItems.find(i => i.employee_id === emp.id);
                             const paidAmt = existingItem?.paid_amount || 0;
                             const isPaid = existingItem?.is_paid || false;
+                            const thisMonthAdv = getThisMonthAdvance(emp.name);
 
                             return (
                               <TableRow key={emp.id}>
@@ -643,6 +828,12 @@ const SalarySheetPage = () => {
                                 </TableCell>
                                 <TableCell>
                                   <Input type="number" value={item.basic_salary || ""} onChange={e => updateSheetItem(emp.id, "basic_salary", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
+                                </TableCell>
+                                <TableCell>
+                                  <Input type="number" value={item.duty_days || ""} onChange={e => updateSheetItem(emp.id, "duty_days", Number(e.target.value))} disabled={isFinalized} className="h-8 w-16 text-xs bg-white/50" min={0} max={31} />
+                                </TableCell>
+                                <TableCell>
+                                  <span className="text-sm font-semibold text-foreground">{fmtTk(effectiveSalary)}</span>
                                 </TableCell>
                                 <TableCell>
                                   <Input type="number" value={item.bonus || ""} onChange={e => updateSheetItem(emp.id, "bonus", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
@@ -661,6 +852,9 @@ const SalarySheetPage = () => {
                                 </TableCell>
                                 <TableCell>
                                   <span className="text-sm font-semibold text-warning">{fmtTk(item.advance)}</span>
+                                </TableCell>
+                                <TableCell>
+                                  <span className="text-xs text-muted-foreground">{thisMonthAdv > 0 ? fmtTk(thisMonthAdv) : "—"}</span>
                                 </TableCell>
                                 <TableCell>
                                   <span className={cn("text-sm font-bold", net >= 0 ? "text-primary" : "text-destructive")}>{fmtTk(net)}</span>
@@ -687,6 +881,8 @@ const SalarySheetPage = () => {
                           {/* Totals row */}
                           <TableRow className="bg-muted/30 font-bold">
                             <TableCell>মোট</TableCell>
+                            <TableCell></TableCell>
+                            <TableCell></TableCell>
                             <TableCell>{fmtTk(grandTotals.basic)}</TableCell>
                             <TableCell>{fmtTk(grandTotals.bonus)}</TableCell>
                             <TableCell>{fmtTk(grandTotals.overtime)}</TableCell>
@@ -694,6 +890,7 @@ const SalarySheetPage = () => {
                             <TableCell>{fmtTk(grandTotals.other)}</TableCell>
                             <TableCell className="text-destructive">{fmtTk(grandTotals.deduction)}</TableCell>
                             <TableCell className="text-warning">{fmtTk(grandTotals.advance)}</TableCell>
+                            <TableCell></TableCell>
                             <TableCell className="text-primary">{fmtTk(grandTotals.net)}</TableCell>
                             <TableCell className="text-success">{fmtTk(grandTotals.paid)}</TableCell>
                             <TableCell></TableCell>
