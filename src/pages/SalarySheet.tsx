@@ -860,7 +860,7 @@ const SalarySheetPage = () => {
                                   <Input type="number" value={item.deduction || ""} onChange={e => updateSheetItem(emp.id, "deduction", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
                                 </TableCell>
                                 <TableCell>
-                                  <span className="text-sm font-semibold text-warning">{fmtTk(item.advance)}</span>
+                                  <Input type="number" value={item.advance || ""} onChange={e => updateSheetItem(emp.id, "advance", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
                                 </TableCell>
                                 <TableCell>
                                   <span className="text-xs text-muted-foreground">{thisMonthAdv > 0 ? fmtTk(thisMonthAdv) : "—"}</span>
