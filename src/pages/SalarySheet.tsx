@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, Pencil, Printer, Users, DollarSign, CalendarIcon, Save, UserPlus, Wallet, History, AlertCircle, FileText } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Pencil, Printer, Users, DollarSign, CalendarIcon, Save, UserPlus, Wallet, History, AlertCircle, FileText, CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +19,7 @@ import logo from "@/assets/logo.png";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserRole } from "@/hooks/useUserRole";
+import { AttendanceCalendar } from "@/components/AttendanceCalendar";
 
 interface Employee {
   id: string;
@@ -71,6 +72,9 @@ const SalarySheetPage = () => {
   const [empName, setEmpName] = useState("");
   const [empDesignation, setEmpDesignation] = useState("");
   const [empBasicSalary, setEmpBasicSalary] = useState("");
+
+  // Attendance dialog
+  const [attendanceEmp, setAttendanceEmp] = useState<Employee | null>(null);
 
   // Sheet items state
   const [sheetItems, setSheetItems] = useState<Record<string, {
@@ -830,7 +834,12 @@ const SalarySheetPage = () => {
                                   <Input type="number" value={item.basic_salary || ""} onChange={e => updateSheetItem(emp.id, "basic_salary", Number(e.target.value))} disabled={isFinalized} className="h-8 w-20 text-xs bg-white/50" />
                                 </TableCell>
                                 <TableCell>
-                                  <Input type="number" value={item.duty_days || ""} onChange={e => updateSheetItem(emp.id, "duty_days", Number(e.target.value))} disabled={isFinalized} className="h-8 w-16 text-xs bg-white/50" min={0} max={31} />
+                                  <div className="flex items-center gap-1">
+                                    <Input type="number" value={item.duty_days || ""} onChange={e => updateSheetItem(emp.id, "duty_days", Number(e.target.value))} disabled={isFinalized} className="h-8 w-14 text-xs bg-white/50" min={0} max={31} />
+                                    <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setAttendanceEmp(emp)} title="অ্যাটেন্ডেন্স ক্যালেন্ডার">
+                                      <CalendarDays className="h-3.5 w-3.5 text-primary" />
+                                    </Button>
+                                  </div>
                                 </TableCell>
                                 <TableCell>
                                   <span className="text-sm font-semibold text-foreground">{fmtTk(effectiveSalary)}</span>
@@ -1152,6 +1161,30 @@ const SalarySheetPage = () => {
             <Button onClick={() => addEmployeeMutation.mutate()} disabled={!empName.trim() || addEmployeeMutation.isPending} className="bg-gradient-to-r from-primary to-accent text-primary-foreground">
               {editingEmp ? "আপডেট" : "যোগ করুন"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Attendance Calendar Dialog */}
+      <Dialog open={!!attendanceEmp} onOpenChange={(open) => !open && setAttendanceEmp(null)}>
+        <DialogContent className="glass-strong border-white/20 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-primary" />
+              অ্যাটেন্ডেন্স — {attendanceEmp?.name}
+            </DialogTitle>
+          </DialogHeader>
+          {attendanceEmp && (
+            <AttendanceCalendar
+              employeeId={attendanceEmp.id}
+              employeeName={attendanceEmp.name}
+              month={filterDate}
+              userId={user?.id}
+              onDutyDaysChange={(days) => updateSheetItem(attendanceEmp.id, "duty_days", days)}
+            />
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAttendanceEmp(null)} className="glass border-white/30">বন্ধ করুন</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
