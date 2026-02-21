@@ -310,6 +310,7 @@ export type Database = {
           advance: number
           basic_salary: number
           bonus: number
+          commission: number
           created_at: string
           deduction: number
           employee_id: string
@@ -327,6 +328,7 @@ export type Database = {
           advance?: number
           basic_salary?: number
           bonus?: number
+          commission?: number
           created_at?: string
           deduction?: number
           employee_id: string
@@ -344,6 +346,7 @@ export type Database = {
           advance?: number
           basic_salary?: number
           bonus?: number
+          commission?: number
           created_at?: string
           deduction?: number
           employee_id?: string
