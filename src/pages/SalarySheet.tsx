@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
-import { ArrowLeft, Plus, Trash2, Pencil, Printer, Users, DollarSign, CalendarIcon, Save, UserPlus, Wallet } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Pencil, Printer, Users, DollarSign, CalendarIcon, Save, UserPlus, Wallet, History, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -122,6 +122,30 @@ const SalarySheetPage = () => {
       return data as SalarySheetItem[];
     },
     enabled: !!currentSheet,
+  });
+
+  // Fetch ALL salary sheets for history tab
+  const { data: allSheets = [] } = useQuery({
+    queryKey: ["all-salary-sheets"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("salary_sheets").select("*").order("sheet_month", { ascending: false });
+      if (error) throw error;
+      return data as SalarySheet[];
+    },
+    enabled: !!user && isAdmin && activeTab === "history",
+  });
+
+  // Fetch ALL salary sheet items for history
+  const { data: allSheetItems = [] } = useQuery({
+    queryKey: ["all-salary-sheet-items", allSheets.map(s => s.id).join(",")],
+    queryFn: async () => {
+      if (allSheets.length === 0) return [];
+      const sheetIds = allSheets.map(s => s.id);
+      const { data, error } = await supabase.from("salary_sheet_items").select("*").in("sheet_id", sheetIds);
+      if (error) throw error;
+      return data as SalarySheetItem[];
+    },
+    enabled: allSheets.length > 0 && activeTab === "history",
   });
 
   // Fetch advance data from fund_flow for current month
@@ -508,6 +532,7 @@ const SalarySheetPage = () => {
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="glass border-white/20">
             <TabsTrigger value="sheet" className="gap-2"><DollarSign className="h-3.5 w-3.5" /> স্যালারি শিট</TabsTrigger>
+            <TabsTrigger value="history" className="gap-2"><History className="h-3.5 w-3.5" /> হিস্ট্রি ও বকেয়া</TabsTrigger>
             <TabsTrigger value="employees" className="gap-2"><Users className="h-3.5 w-3.5" /> এমপ্লয়ী</TabsTrigger>
           </TabsList>
 
@@ -668,6 +693,185 @@ const SalarySheetPage = () => {
                 </Card>
               </>
             )}
+          </TabsContent>
+
+          {/* ===== HISTORY & DUES TAB ===== */}
+          <TabsContent value="history" className="space-y-6">
+            {/* Per-employee dues summary */}
+            <Card className="glass border-white/20">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 text-destructive" /> বকেয়া তালিকা
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>এমপ্লয়ী</TableHead>
+                        <TableHead>মাস</TableHead>
+                        <TableHead>নেট প্রদেয়</TableHead>
+                        <TableHead>প্রদত্ত</TableHead>
+                        <TableHead>বকেয়া</TableHead>
+                        <TableHead>স্ট্যাটাস</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(() => {
+                        const dueItems = allSheetItems
+                          .filter(item => !item.is_paid && item.net_payable > 0)
+                          .map(item => {
+                            const sheet = allSheets.find(s => s.id === item.sheet_id);
+                            const emp = employees.find(e => e.id === item.employee_id);
+                            const due = item.net_payable - item.paid_amount;
+                            return { ...item, sheet, emp, due };
+                          })
+                          .filter(item => item.due > 0 && item.emp && item.sheet)
+                          .sort((a, b) => (b.sheet?.sheet_month || "").localeCompare(a.sheet?.sheet_month || ""));
+
+                        if (dueItems.length === 0) {
+                          return (
+                            <TableRow>
+                              <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                                কোনো বকেয়া নেই 🎉
+                              </TableCell>
+                            </TableRow>
+                          );
+                        }
+
+                        return dueItems.map(item => (
+                          <TableRow key={item.id}>
+                            <TableCell className="font-medium">
+                              <div>{item.emp!.name}</div>
+                              {item.emp!.designation && <div className="text-xs text-muted-foreground">{item.emp!.designation}</div>}
+                            </TableCell>
+                            <TableCell>{item.sheet ? format(new Date(item.sheet.sheet_month + "T00:00:00"), "MMMM yyyy") : "—"}</TableCell>
+                            <TableCell>{fmtTk(item.net_payable)}</TableCell>
+                            <TableCell>{item.paid_amount > 0 ? fmtTk(item.paid_amount) : "—"}</TableCell>
+                            <TableCell className="text-destructive font-bold">{fmtTk(item.due)}</TableCell>
+                            <TableCell>
+                              <Badge variant="destructive" className="text-xs">বকেয়া</Badge>
+                            </TableCell>
+                          </TableRow>
+                        ));
+                      })()}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Monthly payment history */}
+            <Card className="glass border-white/20">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <History className="h-4 w-4 text-primary" /> মাসিক পেমেন্ট হিস্ট্রি
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>মাস</TableHead>
+                        <TableHead>স্ট্যাটাস</TableHead>
+                        <TableHead>কর্মী সংখ্যা</TableHead>
+                        <TableHead>মোট প্রদেয়</TableHead>
+                        <TableHead>মোট প্রদত্ত</TableHead>
+                        <TableHead>বকেয়া</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {allSheets.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                            কোনো স্যালারি শিট নেই
+                          </TableCell>
+                        </TableRow>
+                      ) : allSheets.map(sheet => {
+                        const items = allSheetItems.filter(i => i.sheet_id === sheet.id);
+                        const totalNet = items.reduce((s, i) => s + i.net_payable, 0);
+                        const totalPaid = items.reduce((s, i) => s + i.paid_amount, 0);
+                        const totalDue = totalNet - totalPaid;
+                        const paidCount = items.filter(i => i.is_paid).length;
+
+                        return (
+                          <TableRow key={sheet.id} className="cursor-pointer hover:bg-muted/50" onClick={() => { setFilterDate(new Date(sheet.sheet_month + "T00:00:00")); setActiveTab("sheet"); }}>
+                            <TableCell className="font-medium">{format(new Date(sheet.sheet_month + "T00:00:00"), "MMMM yyyy")}</TableCell>
+                            <TableCell>
+                              <Badge variant={sheet.status === "finalized" ? "default" : "secondary"} className={cn(sheet.status === "finalized" ? "bg-success text-success-foreground" : "", "text-xs")}>
+                                {sheet.status === "finalized" ? "ফাইনালাইজড" : "ড্রাফট"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{items.length} জন ({paidCount} পেড)</TableCell>
+                            <TableCell>{fmtTk(totalNet)}</TableCell>
+                            <TableCell className="text-success font-medium">{fmtTk(totalPaid)}</TableCell>
+                            <TableCell className={cn("font-bold", totalDue > 0 ? "text-destructive" : "text-success")}>
+                              {totalDue > 0 ? fmtTk(totalDue) : "✓ সম্পূর্ণ পেড"}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Per-employee total history */}
+            <Card className="glass border-white/20">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Users className="h-4 w-4 text-accent" /> কর্মী-ভিত্তিক সামারি
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>এমপ্লয়ী</TableHead>
+                        <TableHead>মোট মাস</TableHead>
+                        <TableHead>মোট আয়</TableHead>
+                        <TableHead>মোট অ্যাডভান্স</TableHead>
+                        <TableHead>মোট প্রদেয়</TableHead>
+                        <TableHead>মোট প্রদত্ত</TableHead>
+                        <TableHead>মোট বকেয়া</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {employees.filter(e => e.is_active).map(emp => {
+                        const empItems = allSheetItems.filter(i => i.employee_id === emp.id);
+                        if (empItems.length === 0) return null;
+                        const totalGross = empItems.reduce((s, i) => s + i.basic_salary + i.bonus + i.overtime + i.other_allowance, 0);
+                        const totalAdv = empItems.reduce((s, i) => s + i.advance, 0);
+                        const totalNet = empItems.reduce((s, i) => s + i.net_payable, 0);
+                        const totalPaid = empItems.reduce((s, i) => s + i.paid_amount, 0);
+                        const totalDue = totalNet - totalPaid;
+
+                        return (
+                          <TableRow key={emp.id}>
+                            <TableCell className="font-medium">
+                              <div>{emp.name}</div>
+                              {emp.designation && <div className="text-xs text-muted-foreground">{emp.designation}</div>}
+                            </TableCell>
+                            <TableCell>{empItems.length} মাস</TableCell>
+                            <TableCell>{fmtTk(totalGross)}</TableCell>
+                            <TableCell className="text-warning">{fmtTk(totalAdv)}</TableCell>
+                            <TableCell>{fmtTk(totalNet)}</TableCell>
+                            <TableCell className="text-success">{fmtTk(totalPaid)}</TableCell>
+                            <TableCell className={cn("font-bold", totalDue > 0 ? "text-destructive" : "text-success")}>
+                              {totalDue > 0 ? fmtTk(totalDue) : "✓"}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* ===== EMPLOYEES TAB ===== */}
