@@ -413,12 +413,12 @@ const FundFlow = () => {
     setEntryDate(new Date());
   };
 
-  // Auto-fill opening balance from latest entry's closing cash
+  // Auto-fill opening balance from latest entry's closing balance (NOT cash_in_hand)
   const autoFillOpeningBalance = () => {
     const sortedEntries = [...entries].sort((a, b) => b.entry_date.localeCompare(a.entry_date));
     const latest = sortedEntries[0];
     if (latest) {
-      setOpeningBalance(String(Number(latest.closing_cash_in_hand)));
+      setOpeningBalance(String(Number(latest.closing_balance)));
     } else {
       setOpeningBalance("0");
     }
@@ -1772,7 +1772,7 @@ const FundFlow = () => {
                   />
                   <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground font-medium bg-muted/60 px-1.5 py-0.5 rounded">অটো</div>
                 </div>
-                <p className="text-[10px] text-muted-foreground">আগের এন্ট্রির ক্লোজিং ক্যাশ ইন হ্যান্ড থেকে স্বয়ংক্রিয়ভাবে নেওয়া হয়েছে</p>
+                <p className="text-[10px] text-muted-foreground">আগের এন্ট্রির ক্লোজিং ব্যালেন্স থেকে স্বয়ংক্রিয়ভাবে নেওয়া হয়েছে</p>
               </div>
             </div>
 
