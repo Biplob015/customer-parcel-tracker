@@ -542,9 +542,16 @@ const FundFlow = () => {
     printWindow.document.write(`<!DOCTYPE html><html><head>
       <title>মাসিক ফান্ড ফ্লো রিপোর্ট — ${monthLabel}</title>
       <style>
-        @page { size: A4; margin: 12mm 16mm; }
+        @page { size: A4; margin: 20mm 16mm 18mm 16mm; }
         * { margin:0; padding:0; box-sizing:border-box; }
         body { font-family:'Segoe UI',Arial,sans-serif; color:#1a1a2e; font-size:12px; background:#fff; }
+
+        /* Running header & footer on every page */
+        .running-header { position:fixed; top:0; left:0; right:0; height:14mm; display:flex; align-items:center; justify-content:space-between; padding:0 2mm; border-bottom:2px solid #4f46e5; background:#fff; z-index:100; }
+        .running-header .rh-company { font-size:13px; font-weight:800; color:#4f46e5; }
+        .running-header .rh-report { font-size:10px; color:#6b7280; }
+        .running-footer { position:fixed; bottom:0; left:0; right:0; height:10mm; display:flex; align-items:center; justify-content:space-between; padding:0 2mm; border-top:1px solid #e5e7eb; background:#fff; font-size:8px; color:#9ca3af; z-index:100; }
+        .content-body { margin-top:2mm; }
 
         /* Header */
         .pdf-header { display:flex; align-items:center; justify-content:space-between; padding-bottom:12px; border-bottom:3px solid #4f46e5; margin-bottom:16px; }
@@ -616,6 +623,18 @@ const FundFlow = () => {
         .pdf-footer { text-align:center; color:#9ca3af; font-size:9px; margin-top:16px; border-top:1px solid #f0f0f0; padding-top:8px; }
       </style>
     </head><body>
+      <!-- Running Header on every page -->
+      <div class="running-header">
+        <span class="rh-company">Quick-Shop · Fund Flow</span>
+        <span class="rh-report">মাসিক রিপোর্ট — ${monthLabel} · মুদ্রণ: ${printedAt}</span>
+      </div>
+      <!-- Running Footer on every page -->
+      <div class="running-footer">
+        <span>Quick-shopbd.com Fund Flow System</span>
+        <span>${monthLabel} · মুদ্রণ: ${printedAt}</span>
+      </div>
+
+      <div class="content-body">
       <!-- Report Header -->
       <div class="pdf-header">
         <div style="display:flex;align-items:center;gap:12px">
@@ -671,8 +690,7 @@ const FundFlow = () => {
         <div class="signature-item"><div class="signature-line">Prepared by</div></div>
         <div class="signature-item"><div class="signature-line">Approved by</div></div>
       </div>
-
-      <div class="pdf-footer">Quick-shopbd.com Fund Flow System · মাসিক রিপোর্ট · ${monthLabel} · মুদ্রণ: ${printedAt}</div>
+      </div><!-- end content-body -->
     </body></html>`);
 
     printWindow.document.close();
