@@ -78,12 +78,7 @@ const FundFlow = () => {
   const [openingBalance, setOpeningBalance] = useState("");
   const [showTemplates, setShowTemplates] = useState<"received" | "payment" | "advance" | null>(null);
 
-  // Common particulars templates for quick-fill
-  const DEFAULT_TEMPLATES = {
-    received: ["কোড সেল", "পণ্য বিক্রয়", "ডেলিভারি চার্জ", "অগ্রিম আদায়", "অন্যান্য আয়"],
-    payment: ["বেতন", "অফিস ভাড়া", "পণ্য ক্রয়", "কুরিয়ার চার্জ", "বিজ্ঞাপন", "বিদ্যুৎ বিল", "ইন্টারনেট", "অন্যান্য ব্যয়"],
-    advance: ["রহিম", "করিম", "জামাল", "সাকিব", "কর্মী অগ্রিম"],
-  };
+  // Templates are now fully custom (user-managed via localStorage)
 
   const STORAGE_KEY = "fundflow_custom_templates";
 
@@ -116,9 +111,9 @@ const FundFlow = () => {
   };
 
   const TEMPLATES = {
-    received: [...DEFAULT_TEMPLATES.received, ...(customTemplates.received || [])],
-    payment: [...DEFAULT_TEMPLATES.payment, ...(customTemplates.payment || [])],
-    advance: [...DEFAULT_TEMPLATES.advance, ...(customTemplates.advance || [])],
+    received: customTemplates.received || [],
+    payment: customTemplates.payment || [],
+    advance: customTemplates.advance || [],
   };
 
   const [receivedItems, setReceivedItems] = useState<LineItem[]>([{ particulars: "", amount: 0, sort_order: 0 }]);
@@ -920,50 +915,33 @@ const FundFlow = () => {
         {/* Quick template chips */}
         {activeTemplate && (
           <div className="space-y-2 p-3 rounded-lg bg-muted/30 border border-white/20">
-            {/* Default templates */}
-            <div className="flex flex-wrap gap-1.5">
-              {DEFAULT_TEMPLATES[templateKey].map((tmpl) => (
-                <button
-                  key={tmpl}
-                  type="button"
-                  className="text-xs px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-colors font-medium"
-                  onClick={() => applyTemplate(tmpl)}
-                >
-                  {tmpl}
-                </button>
-              ))}
-            </div>
-
             {/* Custom templates */}
             {customList.length > 0 && (
-              <>
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 h-px bg-border/50" />
-                  <span className="text-[10px] text-muted-foreground font-medium">কাস্টম</span>
-                  <div className="flex-1 h-px bg-border/50" />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {customList.map((tmpl) => (
-                    <div key={tmpl} className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        className="text-xs px-2.5 py-1 rounded-l-full bg-accent/20 border border-accent/30 text-accent-foreground hover:bg-accent/30 transition-colors font-medium"
-                        onClick={() => applyTemplate(tmpl)}
-                      >
-                        {tmpl}
-                      </button>
-                      <button
-                        type="button"
-                        className="text-[10px] px-1.5 py-1 rounded-r-full bg-destructive/10 border border-destructive/20 text-destructive hover:bg-destructive/20 transition-colors"
-                        title="মুছুন"
-                        onClick={() => removeCustomTemplate(type, tmpl)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <div className="flex flex-wrap gap-1.5">
+                {customList.map((tmpl) => (
+                  <div key={tmpl} className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      className="text-xs px-2.5 py-1 rounded-l-full bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-colors font-medium"
+                      onClick={() => applyTemplate(tmpl)}
+                    >
+                      {tmpl}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-[10px] px-1.5 py-1 rounded-r-full bg-destructive/10 border border-destructive/20 text-destructive hover:bg-destructive/20 transition-colors"
+                      title="মুছুন"
+                      onClick={() => removeCustomTemplate(type, tmpl)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {customList.length === 0 && (
+              <p className="text-xs text-muted-foreground text-center py-1">কোনো টেমপ্লেট নেই। নিচে থেকে যোগ করুন।</p>
             )}
 
             {/* Add new custom template */}
