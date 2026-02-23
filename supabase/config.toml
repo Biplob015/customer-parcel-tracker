@@ -2,3 +2,6 @@ project_id = "zighrfnokjagstrwidiw"
 
 [functions.courier-search]
 verify_jwt = false
+
+[functions.ai-assistant]
+verify_jwt = false
