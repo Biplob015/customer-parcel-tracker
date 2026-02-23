@@ -569,7 +569,7 @@ const FundFlow = () => {
         .entry-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
         .entry-date-badge { background:#4f46e5; color:#fff; font-size:11px; font-weight:700; padding:3px 12px; border-radius:20px; }
         .entry-net { font-size:12px; font-weight:700; }
-        .page-break-before { page-break-before:auto; }
+        .page-break-before { page-break-before:always; break-before:page; }
 
         /* Table */
         table { width:100%; border-collapse:collapse; margin-bottom:10px; }
