@@ -39,6 +39,9 @@ interface FundFlowEntry {
   total_advance: number;
   closing_cash_in_hand: number;
   created_at: string;
+  created_by: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
 }
 
 interface FundFlowItem {
@@ -147,6 +150,24 @@ const FundFlow = () => {
       return data as FundFlowEntry[];
     },
     enabled: !!user && isAdmin,
+  });
+
+  // Fetch profile names for creators/editors
+  const userIds = [...new Set(entries.flatMap(e => [e.created_by, e.updated_by]).filter(Boolean))] as string[];
+  const { data: profilesMap = {} } = useQuery({
+    queryKey: ["fund-flow-profiles", userIds.join(",")],
+    queryFn: async () => {
+      if (userIds.length === 0) return {};
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, name")
+        .in("id", userIds);
+      if (error) throw error;
+      const map: Record<string, string> = {};
+      (data || []).forEach(p => { map[p.id] = p.name; });
+      return map;
+    },
+    enabled: userIds.length > 0,
   });
 
   // Fetch ALL items for dashboard (advance summary + sector charts)
@@ -359,6 +380,7 @@ const FundFlow = () => {
           total_advance: editTotalAdvance,
           closing_cash_in_hand: editClosingCashInHand,
           updated_at: new Date().toISOString(),
+          updated_by: user?.id || null,
         })
         .eq("id", editEntry.id);
       if (entryError) throw entryError;
@@ -1702,6 +1724,15 @@ const FundFlow = () => {
                           </p>
                         </div>
                       </div>
+                      {/* Creator / Editor info */}
+                      <div className="flex items-center justify-between mt-2 text-[10px] text-muted-foreground">
+                        {entry.created_by && profilesMap[entry.created_by] && (
+                          <span>✏️ তৈরি: <span className="font-semibold text-foreground">{profilesMap[entry.created_by]}</span></span>
+                        )}
+                        {entry.updated_by && profilesMap[entry.updated_by] && (
+                          <span>🔄 সম্পাদনা: <span className="font-semibold text-foreground">{profilesMap[entry.updated_by]}</span></span>
+                        )}
+                      </div>
                     </CardContent>
                   </Card>
                 );
@@ -1855,6 +1886,15 @@ const FundFlow = () => {
                 <span className={cn(Number(viewEntry.closing_cash_in_hand) >= 0 ? "text-success" : "text-destructive")}>
                   ৳{fmtTk(Number(viewEntry.closing_cash_in_hand))}
                 </span>
+              </div>
+              {/* Creator / Editor info */}
+              <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/50">
+                {viewEntry.created_by && profilesMap[viewEntry.created_by] && (
+                  <span>✏️ তৈরি করেছেন: <span className="font-semibold text-foreground">{profilesMap[viewEntry.created_by]}</span></span>
+                )}
+                {viewEntry.updated_by && profilesMap[viewEntry.updated_by] && (
+                  <span>🔄 সম্পাদনা: <span className="font-semibold text-foreground">{profilesMap[viewEntry.updated_by]}</span>{viewEntry.updated_at && ` (${format(new Date(viewEntry.updated_at), "dd MMM, HH:mm")})`}</span>
+                )}
               </div>
             </div>
           )}

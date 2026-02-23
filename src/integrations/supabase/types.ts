@@ -255,6 +255,7 @@ export type Database = {
           total_payment: number
           total_received: number
           updated_at: string | null
+          updated_by: string | null
         }
         Insert: {
           closing_balance?: number
@@ -268,6 +269,7 @@ export type Database = {
           total_payment?: number
           total_received?: number
           updated_at?: string | null
+          updated_by?: string | null
         }
         Update: {
           closing_balance?: number
@@ -281,6 +283,7 @@ export type Database = {
           total_payment?: number
           total_received?: number
           updated_at?: string | null
+          updated_by?: string | null
         }
         Relationships: []
       }
