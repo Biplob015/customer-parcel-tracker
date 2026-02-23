@@ -1750,11 +1750,11 @@ const FundFlow = () => {
             </div>
 
             <Separator />
-            <ItemSection title="আয় (Received)" items={receivedItems} type="received" icon={<TrendingUp className="h-4 w-4 text-success" />} />
+            {ItemSection({ title: "আয় (Received)", items: receivedItems, type: "received", icon: <TrendingUp className="h-4 w-4 text-success" /> })}
             <Separator />
-            <ItemSection title="ব্যয় (Payment)" items={paymentItems} type="payment" icon={<TrendingDown className="h-4 w-4 text-destructive" />} />
+            {ItemSection({ title: "ব্যয় (Payment)", items: paymentItems, type: "payment", icon: <TrendingDown className="h-4 w-4 text-destructive" /> })}
             <Separator />
-            <ItemSection title="অ্যাডভান্স/IOU" items={advanceItems} type="advance" icon={<DollarSign className="h-4 w-4 text-warning" />} />
+            {ItemSection({ title: "অ্যাডভান্স/IOU", items: advanceItems, type: "advance", icon: <DollarSign className="h-4 w-4 text-warning" /> })}
 
             <Separator />
             <div className="space-y-2 p-3 rounded-xl bg-primary/5 border border-primary/20">
@@ -1900,11 +1900,11 @@ const FundFlow = () => {
             </div>
 
             <Separator />
-            <ItemSection title="আয় (Received)" items={editReceivedItems} type="received" icon={<TrendingUp className="h-4 w-4 text-success" />} isEdit />
+            {ItemSection({ title: "আয় (Received)", items: editReceivedItems, type: "received", icon: <TrendingUp className="h-4 w-4 text-success" />, isEdit: true })}
             <Separator />
-            <ItemSection title="ব্যয় (Payment)" items={editPaymentItems} type="payment" icon={<TrendingDown className="h-4 w-4 text-destructive" />} isEdit />
+            {ItemSection({ title: "ব্যয় (Payment)", items: editPaymentItems, type: "payment", icon: <TrendingDown className="h-4 w-4 text-destructive" />, isEdit: true })}
             <Separator />
-            <ItemSection title="অ্যাডভান্স/IOU" items={editAdvanceItems} type="advance" icon={<DollarSign className="h-4 w-4 text-warning" />} isEdit />
+            {ItemSection({ title: "অ্যাডভান্স/IOU", items: editAdvanceItems, type: "advance", icon: <DollarSign className="h-4 w-4 text-warning" />, isEdit: true })}
 
             <Separator />
             <div className="space-y-2 p-3 rounded-xl bg-primary/5 border border-primary/20">
