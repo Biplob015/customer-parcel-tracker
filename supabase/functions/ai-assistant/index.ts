@@ -73,6 +73,40 @@ serve(async (req) => {
       if (empCount !== null) {
         contextInfo += `\n\n👥 সক্রিয় কর্মচারী: ${empCount} জন`;
       }
+
+      // Fetch latest salary sheet data
+      const { data: latestSheet } = await supabase
+        .from("salary_sheets")
+        .select("id, sheet_month, status")
+        .order("sheet_month", { ascending: false })
+        .limit(1)
+        .single();
+
+      if (latestSheet) {
+        const { data: salaryItems } = await supabase
+          .from("salary_sheet_items")
+          .select("basic_salary, bonus, overtime, commission, other_allowance, advance, deduction, net_payable, duty_days, is_paid, paid_amount, employee_id")
+          .eq("sheet_id", latestSheet.id);
+
+        if (salaryItems && salaryItems.length > 0) {
+          const totalNet = salaryItems.reduce((s, i) => s + Number(i.net_payable), 0);
+          const totalPaid = salaryItems.reduce((s, i) => s + Number(i.paid_amount), 0);
+          const totalBonus = salaryItems.reduce((s, i) => s + Number(i.bonus), 0);
+          const totalAdvance = salaryItems.reduce((s, i) => s + Number(i.advance), 0);
+          const totalDeduction = salaryItems.reduce((s, i) => s + Number(i.deduction), 0);
+          const paidCount = salaryItems.filter(i => i.is_paid).length;
+          const due = totalNet - totalPaid;
+          contextInfo += `\n\n💰 সর্বশেষ স্যালারি শিট (${latestSheet.sheet_month}, ${latestSheet.status}):
+- মোট কর্মচারী: ${salaryItems.length} জন
+- মোট নেট বেতন: ৳${totalNet.toFixed(2)}
+- মোট পরিশোধিত: ৳${totalPaid.toFixed(2)}
+- বকেয়া: ৳${due.toFixed(2)}
+- মোট বোনাস: ৳${totalBonus.toFixed(2)}
+- মোট অ্যাডভান্স: ৳${totalAdvance.toFixed(2)}
+- মোট কর্তন: ৳${totalDeduction.toFixed(2)}
+- পরিশোধিত: ${paidCount}/${salaryItems.length} জন`;
+        }
+      }
     } catch (e) {
       console.error("Context fetch error:", e);
     }
