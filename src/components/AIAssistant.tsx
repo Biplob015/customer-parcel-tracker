@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Bot, X, Send, Trash2, Sparkles, History, Plus, ChevronLeft, Mic, MicOff } from "lucide-react";
+import { Bot, X, Send, Trash2, Sparkles, History, Plus, ChevronLeft, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import ReactMarkdown from "react-markdown";
@@ -26,9 +26,28 @@ export default function AIAssistant() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const { isListening, isSupported: micSupported, startListening, stopListening } = useSpeechToText((text) => setInput(text));
   const { user } = useAuth();
+
+  const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
+
+  const speak = (text: string, index: number) => {
+    if (speakingIndex === index) {
+      window.speechSynthesis.cancel();
+      setSpeakingIndex(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const stripped = text.replace(/[#*_`~>\-|]/g, "").replace(/\[.*?\]\(.*?\)/g, "");
+    const utterance = new SpeechSynthesisUtterance(stripped);
+    utterance.lang = "bn-BD";
+    utterance.onend = () => setSpeakingIndex(null);
+    utterance.onerror = () => setSpeakingIndex(null);
+    setSpeakingIndex(index);
+    window.speechSynthesis.speak(utterance);
+  };
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -287,6 +306,16 @@ export default function AIAssistant() {
                       {m.role === "assistant" ? (
                         <div className="prose prose-sm dark:prose-invert max-w-none [&>p]:m-0 [&>ul]:m-0 [&>ol]:m-0">
                           <ReactMarkdown>{m.content}</ReactMarkdown>
+                          {ttsSupported && (
+                            <button
+                              onClick={() => speak(m.content, i)}
+                              className="mt-1 p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition inline-flex items-center gap-1 text-xs"
+                              title={speakingIndex === i ? "থামান" : "শুনুন"}
+                            >
+                              {speakingIndex === i ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                              <span>{speakingIndex === i ? "থামান" : "শুনুন"}</span>
+                            </button>
+                          )}
                         </div>
                       ) : m.content}
                     </div>
