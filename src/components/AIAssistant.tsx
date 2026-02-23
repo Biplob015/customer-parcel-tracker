@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Bot, X, Send, Trash2, Sparkles, History, Plus, ChevronLeft } from "lucide-react";
+import { Bot, X, Send, Trash2, Sparkles, History, Plus, ChevronLeft, Mic, MicOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import ReactMarkdown from "react-markdown";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { useSpeechToText } from "@/hooks/useSpeechToText";
 
 type Msg = { role: "user" | "assistant"; content: string };
 type Conversation = { id: string; title: string; created_at: string };
@@ -26,6 +27,7 @@ export default function AIAssistant() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { isListening, isSupported: micSupported, startListening, stopListening } = useSpeechToText((text) => setInput(text));
   const { user } = useAuth();
 
   useEffect(() => {
@@ -306,15 +308,27 @@ export default function AIAssistant() {
 
               {/* Input */}
               <div className="p-3 border-t border-border">
-                <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2">
+                <form onSubmit={(e) => { e.preventDefault(); if (isListening) stopListening(); send(input); }} className="flex gap-2">
                   <Textarea
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
-                    placeholder="প্রশ্ন লিখুন..."
-                    className="min-h-[40px] max-h-[100px] resize-none text-sm"
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (isListening) stopListening(); send(input); } }}
+                    placeholder={isListening ? "🎤 শুনছি..." : "প্রশ্ন লিখুন..."}
+                    className={`min-h-[40px] max-h-[100px] resize-none text-sm ${isListening ? "border-red-400 ring-1 ring-red-400" : ""}`}
                     rows={1}
                   />
+                  {micSupported && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant={isListening ? "destructive" : "outline"}
+                      onClick={() => isListening ? stopListening() : startListening()}
+                      className="shrink-0"
+                      title={isListening ? "বন্ধ করুন" : "কথা বলুন"}
+                    >
+                      {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                    </Button>
+                  )}
                   <Button type="submit" size="icon" disabled={!input.trim() || isLoading} className="shrink-0 bg-indigo-500 hover:bg-indigo-600">
                     <Send className="h-4 w-4" />
                   </Button>
