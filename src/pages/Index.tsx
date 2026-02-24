@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone, PackageSearch, Wallet } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { Search, Shield, Package, Truck, Loader2, CheckCircle2, XCircle, Phone, PackageSearch, Wallet, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserRole } from "@/hooks/useUserRole";
 import { Link } from "react-router-dom";
@@ -21,6 +21,45 @@ const fetchCourierData = async (phoneNum: string) => {
   });
   if (error) throw error;
   return data as SearchResponse;
+};
+
+// Generate possible valid BD numbers from wrong digit count
+const generatePossibleNumbers = (input: string): string[] => {
+  const cleaned = input.replace(/\s|-/g, "");
+  const isValidBd = (n: string) => /^01[3-9]\d{8}$/.test(n);
+
+  if (cleaned.length === 10) {
+    // Add each digit 0-9 at each position, but smart: try prefix first
+    const results: string[] = [];
+    for (let d = 0; d <= 9; d++) {
+      const candidate = d + cleaned;
+      if (isValidBd(candidate)) results.push(candidate);
+    }
+    // Also try inserting at other positions
+    for (let pos = 1; pos <= 10; pos++) {
+      for (let d = 0; d <= 9; d++) {
+        const candidate = cleaned.slice(0, pos) + d + cleaned.slice(pos);
+        if (isValidBd(candidate) && !results.includes(candidate)) {
+          results.push(candidate);
+        }
+      }
+    }
+    return results;
+  }
+
+  if (cleaned.length === 12) {
+    // Remove each digit one at a time
+    const results: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const candidate = cleaned.slice(0, i) + cleaned.slice(i + 1);
+      if (isValidBd(candidate) && !results.includes(candidate)) {
+        results.push(candidate);
+      }
+    }
+    return results;
+  }
+
+  return [];
 };
 
 interface CourierResult {
@@ -117,6 +156,11 @@ const Index = () => {
   const { isAdmin } = useUserRole(user?.id);
 
   const [searchPhone, setSearchPhone] = useState<string | null>(null);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkNumbers, setBulkNumbers] = useState<string[]>([]);
+  const [bulkResults, setBulkResults] = useState<Record<string, SearchResponse>>({});
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState(0);
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -133,25 +177,68 @@ const Index = () => {
   const { data: result, isLoading, isError, refetch } = useQuery({
     queryKey: ["courier-search", searchPhone],
     queryFn: () => fetchCourierData(searchPhone!),
-    enabled: !!searchPhone && dialogOpen,
+    enabled: !!searchPhone && dialogOpen && !bulkMode,
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
   });
 
   const validatePhone = (num: string) => /^01[3-9]\d{8}$/.test(num);
 
+  const runBulkSearch = useCallback(async (numbers: string[]) => {
+    setBulkLoading(true);
+    setBulkProgress(0);
+    setBulkResults({});
+    const results: Record<string, SearchResponse> = {};
+
+    // Search in batches of 3 for speed
+    for (let i = 0; i < numbers.length; i += 3) {
+      const batch = numbers.slice(i, i + 3);
+      const batchResults = await Promise.allSettled(
+        batch.map(async (num) => {
+          const data = await fetchCourierData(num);
+          return { num, data };
+        })
+      );
+      for (const r of batchResults) {
+        if (r.status === "fulfilled") {
+          results[r.value.num] = r.value.data;
+        }
+      }
+      setBulkResults({ ...results });
+      setBulkProgress(Math.min(100, Math.round(((i + batch.length) / numbers.length) * 100)));
+    }
+    setBulkLoading(false);
+  }, []);
+
   const handleSearch = () => {
     const cleaned = phone.replace(/\s|-/g, "");
-    if (!validatePhone(cleaned)) {
-      toast({
-        title: "ভুল ফোন নম্বর",
-        description: "সঠিক বাংলাদেশি ফোন নম্বর দিন (01XXXXXXXXX)",
-        variant: "destructive",
-      });
+
+    // Exact 11 digit valid number
+    if (validatePhone(cleaned)) {
+      setBulkMode(false);
+      setSearchPhone(cleaned);
+      setDialogOpen(true);
       return;
     }
-    setSearchPhone(cleaned);
-    setDialogOpen(true);
+
+    // 10 or 12 digit - generate possibilities
+    if (cleaned.length === 10 || cleaned.length === 12) {
+      const possibilities = generatePossibleNumbers(cleaned);
+      if (possibilities.length > 0) {
+        setBulkMode(true);
+        setBulkNumbers(possibilities);
+        setBulkResults({});
+        setDialogOpen(true);
+        runBulkSearch(possibilities);
+        return;
+      }
+    }
+
+    toast({
+      title: "ভুল ফোন নম্বর",
+      description: "সঠিক বাংলাদেশি ফোন নম্বর দিন (01XXXXXXXXX)",
+      variant: "destructive",
+    });
   };
 
   const totalSuccessRate = result?.totalSummary.total
@@ -230,7 +317,7 @@ const Index = () => {
                       onChange={(e) => setPhone(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && handleSearch()}
                       className="pl-10 h-12 text-lg input-glow bg-white/50 dark:bg-white/5 border-white/40 dark:border-white/10"
-                      maxLength={11}
+                      maxLength={12}
                     />
                   </div>
                   <Button
@@ -273,94 +360,171 @@ const Index = () => {
           {/* Dialog Header with gradient */}
           <div className="bg-gradient-to-r from-primary via-accent to-primary-glow p-5 rounded-t-2xl">
             <DialogHeader>
-              <DialogTitle className="text-primary-foreground text-lg">সার্চ রেজাল্ট</DialogTitle>
+              <DialogTitle className="text-primary-foreground text-lg">
+                {bulkMode ? "নম্বর কারেকশন সার্চ" : "সার্চ রেজাল্ট"}
+              </DialogTitle>
               <DialogDescription className="text-primary-foreground/80 flex items-center gap-1.5">
                 <Phone className="h-3.5 w-3.5" />
                 {phone.replace(/\s|-/g, "")}
+                {bulkMode && (
+                  <span className="ml-2 bg-white/20 px-2 py-0.5 rounded-full text-xs">
+                    {phone.replace(/\s|-/g, "").length} ডিজিট → {bulkNumbers.length}টি সম্ভাব্য নম্বর
+                  </span>
+                )}
               </DialogDescription>
             </DialogHeader>
           </div>
 
           <div className="p-5 space-y-4">
-            {isLoading ? (
-              <LoadingSkeleton />
-            ) : isError ? (
-              <div className="text-center py-8 animate-fade-in">
-                <XCircle className="h-12 w-12 text-destructive mx-auto mb-3" />
-                <p className="font-medium text-foreground">সমস্যা হয়েছে</p>
-                <p className="text-sm text-muted-foreground mt-1">আবার চেষ্টা করুন</p>
-                <Button
-                  variant="outline"
-                  className="mt-4"
-                  onClick={() => refetch()}
-                >
-                  পুনরায় চেষ্টা
-                </Button>
-              </div>
-            ) : result ? (
+            {bulkMode ? (
+              /* Bulk search mode */
               <div className="space-y-4">
-                <CourierSection title="Pathao" data={result.pathao} emoji="🚀" delay="0ms" />
-                <CourierSection title="Steadfast" data={result.steadfast} emoji="📦" delay="100ms" />
-
-                {/* BD Courier Data */}
-                {result.bdcourier?.couriers && result.bdcourier.couriers.length > 0 && (
-                  <div className="p-5 rounded-xl glass animate-fade-in space-y-3" style={{ animationDelay: "150ms" }}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">🔍</span>
-                      <h4 className="font-semibold text-foreground text-base">BD Courier Check</h4>
+                {bulkLoading && (
+                  <div className="space-y-2 animate-fade-in">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground flex items-center gap-1.5">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        সার্চ চলছে...
+                      </span>
+                      <span className="font-semibold text-foreground">{bulkProgress}%</span>
                     </div>
-                    <div className="space-y-2">
-                      {result.bdcourier.couriers.map((c, i) => (
-                        <div key={i} className="flex items-center gap-3 p-2 rounded-lg bg-secondary/50">
-                          {c.logo && <img src={c.logo} alt={c.name} className="h-6 w-6 rounded" />}
-                          <span className="font-medium text-foreground text-sm">{c.name}</span>
-                          <span className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full ${c.status === 'active' ? 'bg-success/20 text-success' : 'bg-muted text-muted-foreground'}`}>
-                            {c.status}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                    <Progress value={bulkProgress} className="h-2" />
                   </div>
                 )}
 
-                {/* Total Summary */}
-                <div
-                  className="p-5 rounded-xl glass glow space-y-3 animate-fade-in"
-                  style={{ animationDelay: "200ms" }}
-                >
-                  <h4 className="font-bold text-foreground text-center text-base flex items-center justify-center gap-2">
-                    <span className="text-xl">📊</span> <span className="gradient-text">মোট সারসংক্ষেপ</span>
-                  </h4>
-                  <div className="grid grid-cols-3 gap-3 text-center">
-                    <div className="p-2.5 rounded-lg bg-white/50 shadow-sm">
-                      <AnimatedNumber value={result.totalSummary.total} className="text-3xl font-bold text-foreground block" />
-                      <p className="text-[11px] text-muted-foreground mt-0.5">মোট পার্সেল</p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-success/10 shadow-sm">
-                      <div className="flex items-center justify-center gap-1">
-                        <CheckCircle2 className="h-4 w-4 text-success" />
-                        <AnimatedNumber value={result.totalSummary.delivered} className="text-3xl font-bold text-success" />
+                {/* Show numbers with data */}
+                {Object.entries(bulkResults)
+                  .filter(([, res]) => res.totalSummary.total > 0)
+                  .sort((a, b) => b[1].totalSummary.total - a[1].totalSummary.total)
+                  .map(([num, res]) => {
+                    const rate = res.totalSummary.total > 0 
+                      ? Math.round((res.totalSummary.delivered / res.totalSummary.total) * 100) 
+                      : 0;
+                    const rateColor = rate >= 70 ? "text-success" : rate >= 40 ? "text-warning" : "text-destructive";
+                    return (
+                      <div key={num} className="p-4 rounded-xl glass animate-fade-in space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-bold text-foreground text-base">{num}</span>
+                          <span className={`text-sm font-bold ${rateColor}`}>{rate}%</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="p-2 rounded-lg bg-secondary/50">
+                            <span className="text-lg font-bold text-foreground block">{res.totalSummary.total}</span>
+                            <p className="text-[10px] text-muted-foreground">মোট</p>
+                          </div>
+                          <div className="p-2 rounded-lg bg-success/10">
+                            <span className="text-lg font-bold text-success block">{res.totalSummary.delivered}</span>
+                            <p className="text-[10px] text-muted-foreground">ডেলিভারি</p>
+                          </div>
+                          <div className="p-2 rounded-lg bg-destructive/10">
+                            <span className="text-lg font-bold text-destructive block">{res.totalSummary.returned}</span>
+                            <p className="text-[10px] text-muted-foreground">রিটার্ন</p>
+                          </div>
+                        </div>
+                        <Progress value={rate} className="h-1.5" />
+                        {/* Courier breakdown */}
+                        <div className="flex gap-3 text-xs text-muted-foreground">
+                          {res.pathao.total > 0 && <span>🚀 Pathao: {res.pathao.total}</span>}
+                          {res.steadfast.total > 0 && <span>📦 Steadfast: {res.steadfast.total}</span>}
+                        </div>
                       </div>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">ডেলিভারি</p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-destructive/10 shadow-sm">
-                      <div className="flex items-center justify-center gap-1">
-                        <XCircle className="h-4 w-4 text-destructive" />
-                        <AnimatedNumber value={result.totalSummary.returned} className="text-3xl font-bold text-destructive" />
-                      </div>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">রিটার্ন</p>
-                    </div>
+                    );
+                  })}
+
+                {/* No results found */}
+                {!bulkLoading && Object.values(bulkResults).every(r => r.totalSummary.total === 0) && (
+                  <div className="text-center py-8 animate-fade-in">
+                    <AlertTriangle className="h-12 w-12 text-warning mx-auto mb-3" />
+                    <p className="font-medium text-foreground">কোনো রেকর্ড পাওয়া যায়নি</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      {bulkNumbers.length}টি সম্ভাব্য নম্বরে কোনো কুরিয়ার ডাটা নেই
+                    </p>
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">সাকসেস রেট</span>
-                      <span className={`font-bold ${totalRateColor}`}>{totalSuccessRate}%</span>
-                    </div>
-                    <Progress value={totalSuccessRate} className="h-3" />
+                )}
+
+                {/* Summary of checked numbers */}
+                {!bulkLoading && (
+                  <div className="p-3 rounded-lg bg-muted/50 text-xs text-muted-foreground">
+                    <span className="font-semibold text-foreground">
+                      {Object.values(bulkResults).filter(r => r.totalSummary.total > 0).length}
+                    </span>
+                    /{bulkNumbers.length}টি নম্বরে রেকর্ড পাওয়া গেছে
                   </div>
-                </div>
+                )}
               </div>
-            ) : null}
+            ) : (
+              /* Normal single search mode */
+              <>
+                {isLoading ? (
+                  <LoadingSkeleton />
+                ) : isError ? (
+                  <div className="text-center py-8 animate-fade-in">
+                    <XCircle className="h-12 w-12 text-destructive mx-auto mb-3" />
+                    <p className="font-medium text-foreground">সমস্যা হয়েছে</p>
+                    <p className="text-sm text-muted-foreground mt-1">আবার চেষ্টা করুন</p>
+                    <Button variant="outline" className="mt-4" onClick={() => refetch()}>
+                      পুনরায় চেষ্টা
+                    </Button>
+                  </div>
+                ) : result ? (
+                  <div className="space-y-4">
+                    <CourierSection title="Pathao" data={result.pathao} emoji="🚀" delay="0ms" />
+                    <CourierSection title="Steadfast" data={result.steadfast} emoji="📦" delay="100ms" />
+                    {result.bdcourier?.couriers && result.bdcourier.couriers.length > 0 && (
+                      <div className="p-5 rounded-xl glass animate-fade-in space-y-3" style={{ animationDelay: "150ms" }}>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xl">🔍</span>
+                          <h4 className="font-semibold text-foreground text-base">BD Courier Check</h4>
+                        </div>
+                        <div className="space-y-2">
+                          {result.bdcourier.couriers.map((c, i) => (
+                            <div key={i} className="flex items-center gap-3 p-2 rounded-lg bg-secondary/50">
+                              {c.logo && <img src={c.logo} alt={c.name} className="h-6 w-6 rounded" />}
+                              <span className="font-medium text-foreground text-sm">{c.name}</span>
+                              <span className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full ${c.status === 'active' ? 'bg-success/20 text-success' : 'bg-muted text-muted-foreground'}`}>
+                                {c.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div className="p-5 rounded-xl glass glow space-y-3 animate-fade-in" style={{ animationDelay: "200ms" }}>
+                      <h4 className="font-bold text-foreground text-center text-base flex items-center justify-center gap-2">
+                        <span className="text-xl">📊</span> <span className="gradient-text">মোট সারসংক্ষেপ</span>
+                      </h4>
+                      <div className="grid grid-cols-3 gap-3 text-center">
+                        <div className="p-2.5 rounded-lg bg-white/50 shadow-sm">
+                          <AnimatedNumber value={result.totalSummary.total} className="text-3xl font-bold text-foreground block" />
+                          <p className="text-[11px] text-muted-foreground mt-0.5">মোট পার্সেল</p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-success/10 shadow-sm">
+                          <div className="flex items-center justify-center gap-1">
+                            <CheckCircle2 className="h-4 w-4 text-success" />
+                            <AnimatedNumber value={result.totalSummary.delivered} className="text-3xl font-bold text-success" />
+                          </div>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">ডেলিভারি</p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-destructive/10 shadow-sm">
+                          <div className="flex items-center justify-center gap-1">
+                            <XCircle className="h-4 w-4 text-destructive" />
+                            <AnimatedNumber value={result.totalSummary.returned} className="text-3xl font-bold text-destructive" />
+                          </div>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">রিটার্ন</p>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-sm">
+                          <span className="text-muted-foreground">সাকসেস রেট</span>
+                          <span className={`font-bold ${totalRateColor}`}>{totalSuccessRate}%</span>
+                        </div>
+                        <Progress value={totalSuccessRate} className="h-3" />
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
         </DialogContent>
       </Dialog>
