@@ -13,7 +13,6 @@ import Dashboard from "./pages/Dashboard";
 import FundFlow from "./pages/FundFlow";
 import SalarySheet from "./pages/SalarySheet";
 import NotFound from "./pages/NotFound";
-import AIAssistant from "./components/AIAssistant";
 
 const queryClient = new QueryClient();
 
@@ -36,7 +35,6 @@ const App = () => (
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
-        <AIAssistant />
       </TooltipProvider>
     </ThemeProvider>
   </QueryClientProvider>
