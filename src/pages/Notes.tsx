@@ -23,7 +23,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useUserRole } from "@/hooks/useUserRole";
 import { useProfile } from "@/hooks/useProfile";
 import { ActivityLog } from "@/components/ActivityLog";
-import { VoiceInput } from "@/components/VoiceInput";
+
 import { ChatMessenger } from "@/components/chat/ChatMessenger";
 
 interface CourierNote {
@@ -860,7 +860,7 @@ const Notes = () => {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
-              <VoiceInput placeholder="কি সমস্যা তা লিখুন..." value={issue} onChange={setIssue} rows={3} className="input-glow bg-white/50 border-white/40" />
+              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={issue} onChange={(e) => setIssue(e.target.value)} rows={3} className="input-glow bg-white/50 border-white/40" />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">রাইডার অ্যাটেম্পট</label>
@@ -997,7 +997,7 @@ const Notes = () => {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">সমস্যা</label>
-              <VoiceInput placeholder="কি সমস্যা তা লিখুন..." value={editIssue} onChange={setEditIssue} rows={3} className="input-glow bg-white/50 border-white/40" />
+              <Textarea placeholder="কি সমস্যা তা লিখুন..." value={editIssue} onChange={(e) => setEditIssue(e.target.value)} rows={3} className="input-glow bg-white/50 border-white/40" />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">রাইডার অ্যাটেম্পট</label>
@@ -1175,10 +1175,10 @@ const Notes = () => {
           </div>
           <div className="space-y-2">
             <label className="text-xs font-medium text-muted-foreground">অতিরিক্ত নোট (ঐচ্ছিক)</label>
-            <VoiceInput
+            <Textarea
               placeholder="বিস্তারিত কারণ লিখুন..."
               value={returnNote}
-              onChange={setReturnNote}
+              onChange={(e) => setReturnNote(e.target.value)}
               rows={2}
               className="input-glow bg-white/50 border-white/40 text-sm"
             />
