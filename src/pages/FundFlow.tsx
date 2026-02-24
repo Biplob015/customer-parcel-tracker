@@ -918,11 +918,13 @@ const FundFlow = () => {
       ? (type === "received" ? editTotalReceived : type === "payment" ? editTotalPayment : editTotalAdvance)
       : (type === "received" ? totalReceived : type === "payment" ? totalPayment : totalAdvance);
     const templateKey = type as keyof typeof TEMPLATES;
-    const activeTemplate = !isEdit && showTemplates === type;
+    const activeTemplate = showTemplates === type;
     const customList = customTemplates[type] || [];
 
     const applyTemplate = (tmpl: string) => {
-      const setter = type === "received" ? setReceivedItems : type === "payment" ? setPaymentItems : setAdvanceItems;
+      const setter = isEdit
+        ? (type === "received" ? setEditReceivedItems : type === "payment" ? setEditPaymentItems : setEditAdvanceItems)
+        : (type === "received" ? setReceivedItems : type === "payment" ? setPaymentItems : setAdvanceItems);
       setter((prev) => {
         const emptyIdx = prev.findIndex((i) => !i.particulars.trim());
         if (emptyIdx >= 0) return prev.map((item, i) => i === emptyIdx ? { ...item, particulars: tmpl } : item);
@@ -936,7 +938,7 @@ const FundFlow = () => {
         <div className="flex items-center justify-between">
           <h4 className="text-sm font-semibold flex items-center gap-2 text-foreground">{icon} {title}</h4>
           <div className="flex items-center gap-1">
-            {!isEdit && (
+            {(
               <Button size="sm" variant="ghost" className="gap-1 text-xs text-muted-foreground" onClick={() => { setShowTemplates(activeTemplate ? null : type); setTemplateAddingFor(null); setNewTemplateName(""); }}>
                 <Zap className="h-3 w-3" /> টেমপ্লেট
               </Button>
