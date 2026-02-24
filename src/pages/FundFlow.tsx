@@ -364,10 +364,13 @@ const FundFlow = () => {
   const updateMutation = useMutation({
     mutationFn: async () => {
       if (!editEntry) return;
+      const editedDate = format(editDate, "yyyy-MM-dd");
+
+      // 1. Update the current entry
       const { error: entryError } = await supabase
         .from("fund_flow_entries")
         .update({
-          entry_date: format(editDate, "yyyy-MM-dd"),
+          entry_date: editedDate,
           opening_balance: editOb,
           closing_balance: editClosingBalance,
           total_received: editTotalReceived,
@@ -380,6 +383,7 @@ const FundFlow = () => {
         .eq("id", editEntry.id);
       if (entryError) throw entryError;
 
+      // 2. Update items
       const { error: deleteErr } = await supabase.from("fund_flow_items").delete().eq("entry_id", editEntry.id);
       if (deleteErr) throw deleteErr;
 
@@ -392,9 +396,37 @@ const FundFlow = () => {
         const { error: insertErr } = await supabase.from("fund_flow_items").insert(allItems);
         if (insertErr) throw insertErr;
       }
+
+      // 3. Cascade: update all subsequent entries' opening_balance chain
+      const { data: subsequentEntries, error: fetchErr } = await supabase
+        .from("fund_flow_entries")
+        .select("id, entry_date, opening_balance, total_received, total_payment, total_advance")
+        .gt("entry_date", editedDate)
+        .order("entry_date", { ascending: true });
+      if (fetchErr) throw fetchErr;
+
+      if (subsequentEntries && subsequentEntries.length > 0) {
+        let prevClosing = editClosingBalance;
+        for (const entry of subsequentEntries) {
+          const newOpening = prevClosing;
+          const newClosing = newOpening + Number(entry.total_received) - Number(entry.total_payment);
+          const newCashInHand = newClosing - Number(entry.total_advance);
+          const { error: updateErr } = await supabase
+            .from("fund_flow_entries")
+            .update({
+              opening_balance: newOpening,
+              closing_balance: newClosing,
+              closing_cash_in_hand: newCashInHand,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", entry.id);
+          if (updateErr) throw updateErr;
+          prevClosing = newClosing;
+        }
+      }
     },
     onSuccess: () => {
-      toast({ title: "✅ আপডেট হয়েছে" });
+      toast({ title: "✅ আপডেট হয়েছে (পরবর্তী এন্ট্রিগুলোও আপডেট হয়েছে)" });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-entries"] });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-items"] });
       queryClient.invalidateQueries({ queryKey: ["fund-flow-items-edit"] });
