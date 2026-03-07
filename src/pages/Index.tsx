@@ -315,7 +315,7 @@ const Index = () => {
                       placeholder="ফোন নম্বর লিখুন (01XXXXXXXXX)"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleSearch(); } }}
                       className="pl-10 h-12 text-lg input-glow bg-white/50 dark:bg-white/5 border-white/40 dark:border-white/10"
                       maxLength={12}
                     />
