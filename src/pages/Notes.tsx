@@ -675,7 +675,7 @@ const Notes = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && searchQuery.trim()) {
-                  const allNotes = [...(notes || [])];
+                  const allNotes = [...pendingNotes, ...deliveredNotes, ...returnedNotes];
                   const matched = allNotes.filter((n) => n.customer_phone.includes(searchQuery.trim()));
                   if (matched.length === 1) {
                     setViewNote(matched[0]);
