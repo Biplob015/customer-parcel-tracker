@@ -671,6 +671,19 @@ const Notes = () => {
               placeholder="নম্বর দিয়ে সার্চ করুন..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && searchQuery.trim()) {
+                  const allNotes = [...(notes || [])];
+                  const matched = allNotes.filter((n) => n.customer_phone.includes(searchQuery.trim()));
+                  if (matched.length === 1) {
+                    setViewNote(matched[0]);
+                    setViewDialogOpen(true);
+                  } else if (matched.length > 1) {
+                    setSearchResultNotes(matched);
+                    setSearchResultDialogOpen(true);
+                  }
+                }
+              }}
               className="pl-9 input-glow bg-white/50 border-white/40"
               maxLength={11}
             />
