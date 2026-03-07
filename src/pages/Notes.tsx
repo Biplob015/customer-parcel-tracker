@@ -686,6 +686,7 @@ const Notes = () => {
                     setSearchResultNotes(matched);
                     setSearchResultDialogOpen(true);
                   }
+                  }
                 }
               }}
               className="pl-9 input-glow bg-white/50 border-white/40"
