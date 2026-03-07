@@ -98,6 +98,8 @@ const Notes = () => {
   const [editInlineStatus, setEditInlineStatus] = useState<"pending" | "delivered" | "returned">("pending");
   const [editInlineReturnReason, setEditInlineReturnReason] = useState("");
   const [editInlineReturnNote, setEditInlineReturnNote] = useState("");
+  const [searchResultNotes, setSearchResultNotes] = useState<CourierNote[]>([]);
+  const [searchResultDialogOpen, setSearchResultDialogOpen] = useState(false);
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -671,6 +673,19 @@ const Notes = () => {
               placeholder="নম্বর দিয়ে সার্চ করুন..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && searchQuery.trim()) {
+                  const allNotes = [...pendingNotes, ...deliveredNotes, ...returnedNotes];
+                  const matched = allNotes.filter((n) => n.customer_phone.includes(searchQuery.trim()));
+                  if (matched.length === 1) {
+                    setViewNote(matched[0]);
+                    setViewDialogOpen(true);
+                  } else if (matched.length > 1) {
+                    setSearchResultNotes(matched);
+                    setSearchResultDialogOpen(true);
+                  }
+                }
+              }}
               className="pl-9 input-glow bg-white/50 border-white/40"
               maxLength={11}
             />
@@ -1192,6 +1207,44 @@ const Notes = () => {
               {updateStatus.isPending ? "প্রসেসিং..." : "রিটার্ন করুন"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Search Results Dialog */}
+      <Dialog open={searchResultDialogOpen} onOpenChange={setSearchResultDialogOpen}>
+        <DialogContent className="glass max-w-lg max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>সার্চ রেজাল্ট ({searchResultNotes.length}টি)</DialogTitle>
+            <DialogDescription>নম্বর: {searchQuery}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {searchResultNotes.map((note) => (
+              <Card
+                key={note.id}
+                className="cursor-pointer hover:bg-accent/50 transition-colors border-white/30"
+                onClick={() => {
+                  setSearchResultDialogOpen(false);
+                  setViewNote(note);
+                  setViewDialogOpen(true);
+                }}
+              >
+                <CardContent className="p-3 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-sm">{note.customer_phone}</span>
+                    <span className={cn(
+                      "text-xs px-2 py-0.5 rounded-full",
+                      note.status === "pending" ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400" :
+                      note.status === "delivered" ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400" :
+                      "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
+                    )}>
+                      {note.status === "pending" ? "পেন্ডিং" : note.status === "delivered" ? "ডেলিভারি" : "রিটার্ন"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground line-clamp-2">{note.issue}</p>
+                  <p className="text-xs text-muted-foreground">{format(new Date(note.created_at), "dd MMM yyyy")}</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
         </DialogContent>
       </Dialog>
       {/* Floating Chat Messenger */}
