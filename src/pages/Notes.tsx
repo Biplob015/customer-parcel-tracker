@@ -98,6 +98,8 @@ const Notes = () => {
   const [editInlineStatus, setEditInlineStatus] = useState<"pending" | "delivered" | "returned">("pending");
   const [editInlineReturnReason, setEditInlineReturnReason] = useState("");
   const [editInlineReturnNote, setEditInlineReturnNote] = useState("");
+  const [searchResultNotes, setSearchResultNotes] = useState<CourierNote[]>([]);
+  const [searchResultDialogOpen, setSearchResultDialogOpen] = useState(false);
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
